@@ -1,4 +1,4 @@
-import * as B from './boveda.js?v=4';
+import * as B from './boveda.js?v=5';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -246,6 +246,7 @@ async function guardarTurno() {
   delete agenda.turnos[abierto.clave];
   if (!vacio) agenda.turnos[nueva] = t;
   try { await guardarAgenda(); } catch (e) { agenda.turnos = antes; agenda.pacientes = pacientesAntes; throw e; }
+  abierto.clave = nueva; abierto.paciente = t.paciente || null;
   dia = fechaDe(nueva.slice(0, 10));
   return true;
 }
@@ -285,7 +286,8 @@ function dibujarPacientes() {
   const texto = $('buscar').value.trim(), ps = buscarPacientes(texto);
   $('listaPacientes').replaceChildren(...(ps.length ? ps.map(p => el('li', {},
     el('strong', { textContent: [p.apellido, p.nombre].filter(Boolean).join(', ') }), el('p', { textContent: datosDe(p) }),
-    el('div', { className: 'botones' }, el('button', { textContent: 'Editar', onclick: () => abrirPaciente(p.id) }),
+    el('div', { className: 'botones' }, el('button', { textContent: 'Historia clínica', onclick: () => abrirHistoria(p.id) }),
+      el('button', { textContent: 'Editar', onclick: () => abrirPaciente(p.id) }),
       el('button', { className: 'peligro', textContent: 'Borrar', onclick: () => borrarPaciente(p.id).catch(explicar) }))))
     : [el('li', { textContent: texto ? 'No se encontró ningún paciente.' : 'Todavía no hay pacientes. Toca Nuevo, o anota un turno y se guarda solo.' })]));
 }
@@ -301,7 +303,8 @@ function abrirPaciente(id) {
 al('nuevoPaciente', 'click', () => abrirPaciente(null));
 al('formPaciente', 'submit', async e => {
   e.preventDefault();
-  const p = { id: pacienteAbierto || crypto.randomUUID() };
+  // Se parte de la ficha existente para no perder su historia clínica.
+  const p = { ...agenda.pacientes.find(x => x.id === pacienteAbierto), id: pacienteAbierto || crypto.randomUUID() };
   for (const c of ['Nombre', 'Apellido', 'Dni', 'Tel', 'Hc']) p[c.toLowerCase()] = $('p' + c).value.trim();
   const otro = p.dni && agenda.pacientes.find(x => x.dni === p.dni && x.id !== p.id);
   const error = !nombreDe(p) ? 'Escribe el nombre o el apellido.' : p.dni && p.dni.length !== 8 ? ERROR_DNI : otro ? `Ese DNI ya es de ${nombreDe(otro)}.` : '';
@@ -318,12 +321,77 @@ async function cambiarPacientes(pacientes, turnos) {
   try { await guardarAgenda(); } catch (e) { [agenda.pacientes, agenda.turnos] = antes; throw e; }
 }
 async function borrarPaciente(id) {
-  if (!confirm(`¿Borrar a ${nombreDe(agenda.pacientes.find(p => p.id === id))} de Pacientes? Sus turnos ya anotados quedan en la agenda.`)) return;
+  if (!confirm(`¿Borrar a ${nombreDe(agenda.pacientes.find(p => p.id === id))} de Pacientes? Se borra también su historia clínica y no se puede deshacer. Sus turnos ya anotados quedan en la agenda.`)) return;
   await cambiarPacientes(agenda.pacientes.filter(p => p.id !== id),
     Object.fromEntries(Object.entries(agenda.turnos).map(([k, t]) => [k, t.paciente === id ? { ...t, paciente: null } : t])));
   $('dPaciente').close(); dibujar();
 }
 al('pBorrar', 'click', () => borrarPaciente(pacienteAbierto));
+
+// ---------- historia clínica ----------
+// Cada ficha tiene `historia`: [{ id, fecha, texto }]. Se guarda sola mientras se escribe.
+let fichaHistoria = null, relojHistoria = 0;
+const deHistoria = () => agenda.pacientes.find(p => p.id === fichaHistoria);
+async function guardarHistoria() {
+  if (!relojHistoria) return;
+  clearTimeout(relojHistoria); relojHistoria = 0;
+  try { await guardarAgenda(); if (!relojHistoria) $('hEstado').textContent = 'Guardado'; }
+  catch (e) { $('hEstado').textContent = 'No se guardó'; explicar(e); }
+}
+function anotarCambio() {
+  $('hEstado').textContent = 'Guardando…';
+  clearTimeout(relojHistoria); relojHistoria = setTimeout(guardarHistoria, 500);
+}
+function cambiarHistoria(historia) {
+  agenda.pacientes = agenda.pacientes.map(p => p.id === fichaHistoria ? { ...p, historia } : p);
+  anotarCambio();
+}
+function filaHistoria(x) {
+  const fecha = el('input', { type: 'date', value: x.fecha }), texto = el('textarea', { value: x.texto, placeholder: 'Escribe aquí' });
+  fecha.setAttribute('aria-label', 'Fecha'); texto.setAttribute('aria-label', 'Texto de la historia clínica');
+  fecha.addEventListener('change', () => { if (fecha.value) { x.fecha = fecha.value; anotarCambio(); } else fecha.value = x.fecha; });
+  texto.addEventListener('input', () => { x.texto = texto.value; anotarCambio(); });
+  const caja = el('div', { className: 'entrada' }, el('div', { className: 'fila' }, fecha, el('button', { type: 'button', className: 'peligro', textContent: 'Borrar', onclick: () => {
+    if (x.texto.trim() && !confirm('¿Borrar esta parte de la historia clínica? No se puede deshacer.')) return;
+    cambiarHistoria(deHistoria().historia.filter(y => y.id !== x.id));
+    caja.remove();
+  } })), texto);
+  return caja;
+}
+function agregarFecha() {
+  const x = { id: crypto.randomUUID(), fecha: iso(new Date()), texto: '' };
+  cambiarHistoria([x, ...(deHistoria().historia || [])]);
+  const caja = filaHistoria(x);
+  $('hLista').prepend(caja);
+  caja.querySelector('textarea').focus();
+}
+function abrirHistoria(id) {
+  fichaHistoria = id;
+  const p = deHistoria(), hs = [...(p.historia || [])].sort((a, b) => b.fecha.localeCompare(a.fecha));
+  $('hTitulo').textContent = nombreDe(p); $('hEstado').textContent = 'Se guarda solo';
+  $('hLista').replaceChildren(...hs.map(filaHistoria));
+  $('dHistoria').showModal();
+  if (!hs.length) agregarFecha();
+}
+al('hNueva', 'click', agregarFecha);
+al('dHistoria', 'close', async () => {
+  const hs = deHistoria()?.historia || [];
+  if (hs.some(x => !x.texto.trim())) cambiarHistoria(hs.filter(x => x.texto.trim())); // las vacías no se conservan
+  await guardarHistoria();
+  $('hLista').replaceChildren(); fichaHistoria = null;
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) guardarHistoria(); });
+window.addEventListener('pagehide', guardarHistoria);
+al('tHistoria', 'click', async () => {
+  if (!abierto.paciente) {
+    if (!$('tNombre').value.trim()) { $('tError').textContent = 'Escribe primero el nombre del paciente.'; return; }
+    $('tAgregar').checked = true; // la historia va en la ficha, así que el paciente tiene que existir
+    if (!await guardarTurno()) return;
+    $('tBorrar').hidden = false; $('tSugeridos').replaceChildren(); pintarAgregar(); dibujar();
+    avisar('Turno y paciente guardados');
+  }
+  abrirHistoria(abierto.paciente);
+});
 
 // ---------- notas (las dos solapas) ----------
 const listaDe = parte => (parte === 'banco' ? banco : agenda).notas;

@@ -88,6 +88,13 @@ dialog::backdrop{background:#0009}
 #tSugeridos small{display:block;color:var(--suave)}
 .casilla{display:flex;align-items:center;gap:.6rem;color:var(--texto);font-size:1rem}
 label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(--marca)}
+#dHistoria{width:min(98vw,40rem);height:94dvh;max-height:94dvh;padding:0 1rem 1rem}
+#dHistoria header{position:sticky;top:0;z-index:1;margin:0 -1rem;padding:0 1rem}
+#dHistoria h2{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#hEstado{color:var(--suave);font-size:.9rem}
+.entrada{border-top:1px solid var(--linea);padding:.8rem 0}
+.entrada .fila{margin:0 0 .5rem}
+.entrada textarea{display:block;width:100%;min-height:8rem;field-sizing:content;line-height:1.5;color:var(--tinta)}
 .error{color:var(--mal);margin:.4rem 0}.error:empty{display:none}
 #aviso{position:fixed;inset:auto auto 80px 50%;margin:0;border:0;transform:translateX(-50%);z-index:9;width:max-content;max-width:92vw;background:var(--texto);color:var(--fondo);padding:.7rem 1rem;border-radius:8px}
 </style>
@@ -177,12 +184,12 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
     <ul id="tSugeridos" aria-label="Pacientes encontrados"></ul>
     <label>DNI, opcional <input id="tDni" inputmode="numeric" autocomplete="off"></label>
     <label>Teléfono <input id="tTel" type="tel" autocomplete="off"></label>
-    <label>Historia clínica (HC), opcional <input id="tHc" autocomplete="off"></label>
+    <label>Número de historia clínica (HC), opcional <input id="tHc" autocomplete="off"></label>
     <label id="tFilaAgregar" class="casilla"><input type="checkbox" id="tAgregar"> Guardar también en Pacientes</label>
     <div class="fila"><span id="tDemora"></span>
       <span><button type="button" id="tMas">+15 min</button> <button type="button" id="tCero">Quitar</button></span></div>
     <div class="fila">Día y hora <span><input type="date" id="tFecha" required> <select id="tHora"></select></span></div>
-    <button type="button" id="tNotas">Notas</button>
+    <div class="botones"><button type="button" id="tHistoria">Historia clínica</button><button type="button" id="tNotas">Notas</button></div>
     <p class="error" id="tError"></p>
     <div class="botones pie">
       <button type="button" id="tBorrar" class="peligro">Borrar</button>
@@ -207,7 +214,7 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
     <label>Apellido <input id="pApellido" autocomplete="off" autocapitalize="words"></label>
     <label>DNI, opcional <input id="pDni" inputmode="numeric" autocomplete="off"></label>
     <label>Teléfono <input id="pTel" type="tel" autocomplete="off"></label>
-    <label>Historia clínica (HC), opcional <input id="pHc" autocomplete="off"></label>
+    <label>Número de historia clínica (HC), opcional <input id="pHc" autocomplete="off"></label>
     <p class="error" id="pError"></p>
     <div class="botones pie">
       <button type="button" id="pBorrar" class="peligro">Borrar</button>
@@ -215,6 +222,12 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
       <button class="principal">Guardar</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="dHistoria">
+  <header><h2 id="hTitulo"></h2><button type="button" data-cerrar class="principal">Listo</button></header>
+  <div class="fila"><button type="button" id="hNueva">Agregar fecha</button><span id="hEstado" role="status"></span></div>
+  <div id="hLista"></div>
 </dialog>
 
 <dialog id="dNota">
@@ -254,6 +267,6 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 </dialog>
 
 <div id="aviso" role="status" popover="manual"></div>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>
