@@ -137,7 +137,8 @@ class Pedido(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["nuevo"] and len(sys.argv) == 3:
         crear_codigo(sys.argv[2])
-        raise SystemExit(f"Código creado en {CODIGOS / sys.argv[2]}.txt")
+        print(f"Código creado en {CODIGOS / sys.argv[2]}.txt")
+        sys.exit()
     CARPETA.mkdir(mode=0o700, exist_ok=True)
     print(f"Agenda en http://127.0.0.1:{PUERTO}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PUERTO), Pedido).serve_forever()
