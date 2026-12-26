@@ -3,28 +3,113 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#17594a">
+<meta name="theme-color" content="#f3efe9">
 <title>Agenda de turnos</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icono-192.png">
 <link rel="apple-touch-icon" href="icono-192.png">
-<link rel="stylesheet" href="estilo.css">
+<style>
+:root{--fondo:#f3efe9;--panel:#fbf9f5;--texto:#3b3a3a;--suave:#6a6664;--linea:#a5a09b;--marca:#0f6f6c;--sobre:#fff;--rojo:#9c3f52;--tinta:#1d3f8f;--demora:#fbe9a0;--mal:#a5281b;color-scheme:light}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--fondo);color:var(--texto);font:16px/1.4 system-ui,sans-serif;border-left:5px solid #2ba6a1;min-height:100dvh}
+h1{font-size:1.6rem}h2{font-size:1.15rem;margin:0}h3{margin:1.8rem 0 .5rem;font-size:1rem;color:var(--marca)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:.4rem .9rem;border:1px solid var(--linea);border-radius:8px;background:var(--panel);cursor:pointer}
+button.principal{background:var(--marca);border-color:var(--marca);color:var(--sobre);font-weight:600}
+button.peligro{color:var(--mal)}
+button:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--marca);outline-offset:1px}
+input,textarea,select{padding:.55rem;border:1px solid var(--linea);border-radius:8px;background:var(--panel);min-height:44px}
+label{display:block;margin:.7rem 0;color:var(--suave);font-size:.9rem}
+label input,label textarea{display:block;width:100%;margin-top:.2rem;color:var(--texto);font-size:1rem}
+#app>section{padding-bottom:env(safe-area-inset-bottom)}
+header{height:60px;display:flex;align-items:center;gap:.4rem;padding:0 .6rem;background:var(--fondo);border-bottom:1px solid var(--linea)}
+header h2{flex:1}
+.cuerpo{padding:.8rem;max-width:36rem;margin:auto}
+.cuerpo button{margin:.2rem .3rem .2rem 0}
+nav{position:sticky;top:0;z-index:4;display:grid;grid-template-columns:repeat(4,1fr);background:var(--fondo);border-bottom:1px solid var(--linea);padding-top:env(safe-area-inset-top)}
+nav button{min-height:48px;border:0;border-radius:0;background:none;padding:0;font-size:.95rem;color:var(--suave)}
+nav button[aria-current]{color:var(--rojo);font-weight:700;box-shadow:inset 0 -3px var(--rojo)}
+#instalar{display:block;width:calc(100% - 1.4rem);margin:.6rem .7rem 0;background:var(--marca);border-color:var(--marca);color:var(--sobre);font-weight:600}
+#v-agenda{overflow-x:clip;display:flex;flex-direction:column;min-height:calc(100dvh - 50px - env(safe-area-inset-top));max-width:40rem;margin:auto}
+#instalar:not([hidden])~#v-agenda{min-height:calc(100dvh - 105px - env(safe-area-inset-top))}
+#pagina{flex:1;display:flex;flex-direction:column;padding:0 .8rem;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+#fecha{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:.7rem;margin:.5rem 0 0;font-size:1rem;font-weight:400;line-height:1.25}
+#fecha b{display:block;font-size:1.2rem}
+#fecha small{color:var(--suave);font-size:.8rem;font-variant-numeric:tabular-nums}
+#fecha .izq{text-align:right}
+#fNumero{font-size:4.2rem;line-height:1;font-weight:200;letter-spacing:-.04em;color:#4b4a4a;font-variant-numeric:tabular-nums}
+#renglonSemana{display:flex;align-items:flex-end;justify-content:flex-end;min-height:14px;border-bottom:1px solid var(--linea)}
+#semHoy{min-height:36px;padding:0 .8rem;margin-bottom:.25rem;color:var(--rojo);border-color:var(--rojo);background:none;font-size:.85rem}
+/* Cada hora son dos renglones: la hora y la media. */
+#grilla{flex:1;display:flex;flex-direction:column}
+.celda{flex:1 0 46px;max-height:60px;display:grid;grid-template-columns:1.7rem 1fr auto;grid-template-rows:1fr 1fr;column-gap:.4rem;align-items:center;width:100%;min-height:46px;padding:0;border:0;border-bottom:1px solid var(--linea);border-radius:0;text-align:left;line-height:1.15;background:linear-gradient(var(--linea),var(--linea)) 0 50%/100% 1px no-repeat}
+.hora{font-size:.8rem;color:var(--suave);font-variant-numeric:tabular-nums}
+.celda.ahora .hora{color:var(--rojo);font-weight:700}
+.celda.ahora .hora::after{content:" ‹"}
+.datos{display:contents}
+.datos strong,.datos small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--tinta)}
+.datos strong{font-size:1.02rem;font-weight:600}
+.datos small{grid-column:2/4;grid-row:2;font-size:.82rem}
+.celda.tarde{background-color:var(--demora)}
+.celda>b{grid-column:3;grid-row:1;color:var(--rojo);font-size:.88rem;padding-right:.2rem}
+#mes{position:sticky;bottom:0;z-index:2;display:grid;grid-template-columns:40px minmax(0,1fr) 40px;align-items:end;background:var(--fondo);border-bottom:2px solid var(--rojo);padding-top:.3rem}
+#mes>button{border:0;background:none;padding:0;min-height:48px;font-size:1.5rem;color:var(--rojo)}
+#mesNombre{font-size:.8rem;color:var(--rojo)}
+#tira{position:relative;display:flex;overflow-x:auto;scrollbar-width:none}
+#tira::-webkit-scrollbar{display:none}
+.dia{position:relative;flex:0 0 34px;min-height:48px;border:0;border-radius:6px 6px 0 0;background:none;padding:0 0 .35rem;font-size:.75rem;line-height:1.2;color:var(--suave)}
+.dia b{display:block;font-size:.95rem;font-weight:500;color:var(--texto)}
+.dia.domingo,.dia.domingo b{color:var(--rojo);font-weight:700}
+.dia.hoy b{text-decoration:underline;text-underline-offset:3px}
+.dia[aria-current],.dia[aria-current] b{background:var(--rojo);color:#fff;font-weight:700}
+.dia.con::after{content:"";position:absolute;left:50%;bottom:3px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--tinta)}
+.dia.con[aria-current]::after{background:#fff}
+.lista{list-style:none;margin:0 auto;padding:.6rem;max-width:36rem}
+.lista:empty{display:none}
+.lista li{background:var(--panel);border:1px solid var(--linea);border-radius:10px;padding:.7rem;margin-bottom:.6rem}
+.lista p{margin:.3rem 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.lista small{color:var(--suave)}
+.lista .botones{margin-top:.5rem}
+.fila{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem;margin:.7rem 0}
+.botones{display:flex;flex-wrap:wrap;gap:.5rem}
+.pie{justify-content:flex-end;margin-top:1rem}.pie .peligro{margin-right:auto}
+dialog{width:min(94vw,30rem);max-height:92dvh;overflow:auto;border:1px solid var(--linea);border-radius:14px;padding:1rem;background:var(--fondo);color:var(--texto)}
+dialog::backdrop{background:#0009}
+#codigo{font:600 1.35rem/1.5 ui-monospace,monospace;text-align:center;user-select:all;overflow-wrap:anywhere}
+.error{color:var(--mal);margin:.4rem 0}.error:empty{display:none}
+#aviso{position:fixed;inset:auto auto 80px 50%;margin:0;border:0;transform:translateX(-50%);z-index:9;width:max-content;max-width:92vw;background:var(--texto);color:var(--fondo);padding:.7rem 1rem;border-radius:8px}
+</style>
 </head>
 <body>
 
 <div id="app">
+  <nav>
+    <button data-v="agenda">Agenda</button>
+    <button data-v="notas">Notas</button>
+    <button data-v="banco">Interés</button>
+    <button data-v="ajustes">Ajustes</button>
+  </nav>
+  <button id="instalar" hidden>Poner el ícono en el teléfono</button>
   <section id="v-agenda">
-    <header>
-      <button id="semAnt" aria-label="Semana anterior">‹</button>
-      <h2 id="tituloDia" aria-live="polite"></h2>
-      <button id="semHoy">Hoy</button>
-      <button id="semSig" aria-label="Semana siguiente">›</button>
-    </header>
-    <div id="semana"></div>
-    <div id="grilla"></div>
+    <div id="pagina">
+      <h1 id="fecha">
+        <span class="izq"><b id="fDia"></b><small id="fAnio"></small></span>
+        <span id="fNumero"></span>
+        <span class="der"><b id="fMes"></b><small id="fCuenta"></small></span>
+      </h1>
+      <div id="renglonSemana"><button id="semHoy">Ir a hoy</button></div>
+      <div id="grilla"></div>
+    </div>
+    <div id="mes">
+      <button id="mesAnt" aria-label="Mes anterior">‹</button>
+      <div><b id="mesNombre"></b><div id="tira"></div></div>
+      <button id="mesSig" aria-label="Mes siguiente">›</button>
+    </div>
   </section>
 
   <section id="v-notas" hidden>
@@ -69,12 +154,6 @@
     </div>
   </section>
 
-  <nav>
-    <button data-v="agenda">Agenda</button>
-    <button data-v="notas">Notas</button>
-    <button data-v="banco">Interés</button>
-    <button data-v="ajustes">Ajustes</button>
-  </nav>
 </div>
 
 <dialog id="dTurno">
@@ -145,6 +224,6 @@
 </dialog>
 
 <div id="aviso" role="status" popover="manual"></div>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>

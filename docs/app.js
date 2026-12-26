@@ -1,7 +1,8 @@
-import * as B from './boveda.js';
+import * as B from './boveda.js?v=2';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
+const LETRAS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const DIAS = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
 const INICIAL = {
   agenda: { turnos: {}, notas: [], horario: { sem: [8, 20], finde: [9, 15] }, respaldo: null },
@@ -18,7 +19,6 @@ const dos = n => String(n).padStart(2, '0');
 const iso = d => `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
 const fechaDe = s => { const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d); };
 function sumar(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
-function lunesDe(d) { return sumar(d, -((d.getDay() + 6) % 7)); }
 const horarioDe = d => agenda.horario[d.getDay() % 6 ? 'sem' : 'finde'];
 const conDemora = (h, m) => `${Math.floor((h * 60 + m) / 60)}:${dos(m % 60)}`;
 let relojAviso;
@@ -75,22 +75,22 @@ document.addEventListener('click', e => { if (e.target.matches('[data-cerrar]'))
 
 // ---------- agenda ----------
 function dibujarAgenda() {
-  const ahora = new Date(), hoy = iso(ahora), fecha = iso(dia), lunes = lunesDe(dia);
-  const conTurnos = new Set(Object.keys(agenda.turnos).map(k => k.slice(0, 10)));
-  $('tituloDia').textContent = dia.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
-  $('semana').replaceChildren(...DIAS.map((nombre, i) => {
-    const d = sumar(lunes, i), f = iso(d);
-    const b = el('button', { type: 'button', className: 'dia' + (f === hoy ? ' hoy' : '') + (conTurnos.has(f) ? ' con' : '') }, nombre, el('b', { textContent: d.getDate() }));
-    if (f === fecha) b.setAttribute('aria-current', 'date');
-    b.addEventListener('click', () => irADia(d));
-    return b;
-  }));
+  const ahora = new Date(), hoy = iso(ahora), fecha = iso(dia);
+  const nombre = o => { const s = dia.toLocaleDateString('es', o); return s[0].toUpperCase() + s.slice(1); };
+  const enero1 = new Date(dia.getFullYear(), 0, 1), enero1Sig = new Date(dia.getFullYear() + 1, 0, 1);
+  const pasados = Math.round((dia - enero1) / 864e5) + 1;
+  $('fDia').textContent = nombre({ weekday: 'long' }); $('fNumero').textContent = dia.getDate();
+  $('fMes').textContent = $('mesNombre').textContent = nombre({ month: 'long' });
+  $('fAnio').textContent = dia.getFullYear();
+  $('fCuenta').textContent = `${pasados}-${Math.round((enero1Sig - enero1) / 864e5) - pasados}`;
+  $('semHoy').hidden = fecha === hoy;
+  dibujarTira(hoy, fecha);
   // Los turnos ya cargados se ven aunque luego se achique el horario.
   const [a, b] = horarioDe(dia), horas = new Set(Array.from({ length: b - a }, (_, i) => a + i));
   for (const k of Object.keys(agenda.turnos)) if (k.startsWith(fecha)) horas.add(+k.slice(11));
   $('grilla').replaceChildren(...[...horas].sort((x, y) => x - y).map(h => {
     const clave = `${fecha}T${dos(h)}`, t = agenda.turnos[clave];
-    const c = el('button', { className: 'celda', type: 'button' }, el('span', { className: 'hora', textContent: `${h}:00` }));
+    const c = el('button', { className: 'celda', type: 'button' }, el('span', { className: 'hora', textContent: h }));
     c.setAttribute('aria-label', `${DIAS[(dia.getDay() + 6) % 7]} ${dia.getDate()}, ${conDemora(h, t?.demora || 0)}, ${t ? t.nombre || 'sin nombre' : 'libre'}`);
     if (fecha === hoy && h === ahora.getHours()) c.classList.add('ahora');
     if (t) {
@@ -106,25 +106,44 @@ function dibujarAgenda() {
   }));
   dibujado = hoy + ahora.getHours(); hoyDibujado = hoy;
 }
+function dibujarTira(hoy, fecha) {
+  const conTurnos = new Set(Object.keys(agenda.turnos).map(k => k.slice(0, 10)));
+  const a = dia.getFullYear(), m = dia.getMonth(), total = new Date(a, m + 1, 0).getDate();
+  $('tira').replaceChildren(...Array.from({ length: total }, (_, i) => {
+    const d = new Date(a, m, i + 1), f = iso(d), n = (d.getDay() + 6) % 7;
+    const b = el('button', { type: 'button', className: 'dia' + (n === 6 ? ' domingo' : '') + (f === hoy ? ' hoy' : '') + (conTurnos.has(f) ? ' con' : '') }, LETRAS[n], el('b', { textContent: i + 1 }));
+    b.dataset.f = f;
+    b.setAttribute('aria-label', `${DIAS[n]} ${i + 1}${conTurnos.has(f) ? ', con turnos' : ''}`);
+    if (f === fecha) b.setAttribute('aria-current', 'date');
+    b.addEventListener('click', () => irADia(d));
+    return b;
+  }));
+  const activo = $('tira').children[dia.getDate() - 1];
+  $('tira').scrollLeft = activo.offsetLeft - ($('tira').clientWidth - activo.offsetWidth) / 2;
+}
 function irADia(d) {
   const sentido = Math.sign(d - dia);
   dia = d;
   dibujarAgenda();
   if (sentido && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-    $('grilla').animate([{ transform: `translateX(${sentido * 100}%)` }, { transform: 'none' }], { duration: 180, easing: 'ease-out' });
+    $('pagina').animate([{ transform: `translateX(${sentido * 100}%)` }, { transform: 'none' }], { duration: 180, easing: 'ease-out' });
 }
-al('semAnt', 'click', () => irADia(sumar(dia, -7)));
-al('semSig', 'click', () => irADia(sumar(dia, 7)));
+const otroMes = n => {
+  const ultimo = new Date(dia.getFullYear(), dia.getMonth() + n + 1, 0).getDate();
+  irADia(new Date(dia.getFullYear(), dia.getMonth() + n, Math.min(dia.getDate(), ultimo)));
+};
+al('mesAnt', 'click', () => otroMes(-1));
+al('mesSig', 'click', () => otroMes(1));
 al('semHoy', 'click', () => irADia(sumar(new Date(), 0)));
 
-// Deslizar: el día sigue al dedo; pasado el umbral cambia. Sobre la tira de días cambia la semana.
-function deslizar(zona, dias) {
+// Deslizar: el día sigue al dedo; pasado el umbral cambia.
+function deslizar(zona) {
   let inicio = null, dx = 0, seMovio = false;
   const soltar = cambia => {
     if (!inicio) return;
     const avanza = dx < 0;
     inicio = null; zona.style.transform = '';
-    if (cambia && Math.abs(dx) > 50) irADia(sumar(dia, avanza ? dias : -dias));
+    if (cambia && Math.abs(dx) > 50) irADia(sumar(dia, avanza ? 1 : -1));
   };
   zona.addEventListener('pointerdown', e => { if (e.isPrimary) { inicio = { x: e.clientX, y: e.clientY }; dx = 0; seMovio = false; } });
   zona.addEventListener('pointermove', e => {
@@ -139,8 +158,7 @@ function deslizar(zona, dias) {
   // Al terminar de deslizar no debe abrirse el turno que quedó bajo el dedo.
   zona.addEventListener('click', e => { if (seMovio) { e.stopPropagation(); e.preventDefault(); seMovio = false; } }, true);
 }
-deslizar($('grilla'), 1);
-deslizar($('semana'), 7);
+deslizar($('pagina'));
 
 setInterval(() => {
   const n = new Date();
@@ -399,6 +417,19 @@ al('exportar', 'click', () => {
   const u = URL.createObjectURL(new Blob([B.texto()], { type: 'application/json' }));
   el('a', { href: u, download: `agenda-${iso(new Date())}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(u), MINUTO);
+});
+
+// ---------- ícono en el teléfono ----------
+let pedidoInstalar = null;
+const instalada = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+$('instalar').hidden = instalada;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedidoInstalar = e; });
+window.addEventListener('appinstalled', () => { $('instalar').hidden = true; avisar('Listo: busca el ícono Agenda en tu teléfono'); });
+al('instalar', 'click', async () => {
+  if (!pedidoInstalar) return avisar(/iPhone|iPad/.test(navigator.userAgent)
+    ? 'En Safari toca Compartir y luego "Agregar a inicio"' : 'En Chrome toca ⋮ arriba a la derecha y luego "Instalar app" o "Agregar a la pantalla principal"');
+  const p = pedidoInstalar; pedidoInstalar = null;
+  await p.prompt();
 });
 
 iniciar().catch(explicar);
