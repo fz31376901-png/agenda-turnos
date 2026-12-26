@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#17594a">
+<title>Agenda de turnos</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-192.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+
+<div id="app">
+  <section id="v-agenda">
+    <header>
+      <button id="semAnt" aria-label="Semana anterior">‹</button>
+      <h2 id="tituloDia" aria-live="polite"></h2>
+      <button id="semHoy">Hoy</button>
+      <button id="semSig" aria-label="Semana siguiente">›</button>
+    </header>
+    <div id="semana"></div>
+    <div id="grilla"></div>
+  </section>
+
+  <section id="v-notas" hidden>
+    <header><h2>Notas</h2><button id="nuevaNota">Nueva</button></header>
+    <ul id="listaNotas" class="lista"></ul>
+  </section>
+
+  <section id="v-banco" hidden>
+    <header><h2>Notas de interés</h2><button id="nuevoBanco" hidden>Nueva</button></header>
+    <div id="bancoCerrado" class="cuerpo">
+      <p id="textoBanco"></p>
+      <button class="principal" id="abrirHuella"></button>
+      <button id="huellaFalla">La huella no funciona</button>
+    </div>
+    <ul id="listaBanco" class="lista"></ul>
+  </section>
+
+  <section id="v-ajustes" hidden>
+    <header><h2>Ajustes</h2></header>
+    <div class="cuerpo">
+      <h3>Horario</h3>
+      <div class="fila">Lunes a viernes <span><select id="h-sem-0"></select> a <select id="h-sem-1"></select></span></div>
+      <div class="fila">Sábado y domingo <span><select id="h-finde-0"></select> a <select id="h-finde-1"></select></span></div>
+
+      <h3>Respaldo en el VPS</h3>
+      <form id="formRespaldo">
+        <label>Dirección del servidor <input id="resUrl" type="url" placeholder="https://…" autocomplete="off"></label>
+        <label>Código de acceso <input id="resToken" type="password" autocomplete="off"></label>
+        <button class="principal">Guardar y respaldar</button>
+      </form>
+      <p id="estadoRespaldo"></p>
+      <button id="verRespaldos">Ver respaldos</button>
+      <ul id="listaRespaldos" class="lista"></ul>
+
+      <h3>Código de recuperación</h3>
+      <p>Es lo único que abre tus respaldos si cambias o pierdes el celular. Anótalo una vez y guárdalo fuera del teléfono.</p>
+      <button id="verCodigo">Ver código</button>
+
+      <h3>Respaldo en archivo</h3>
+      <button id="exportar">Descargar copia cifrada</button>
+      <label>Restaurar desde archivo <input type="file" id="archivoAjustes" accept=".json,application/json"></label>
+    </div>
+  </section>
+
+  <nav>
+    <button data-v="agenda">Agenda</button>
+    <button data-v="notas">Notas</button>
+    <button data-v="banco">Interés</button>
+    <button data-v="ajustes">Ajustes</button>
+  </nav>
+</div>
+
+<dialog id="dTurno">
+  <form method="dialog" id="formTurno">
+    <h2 id="tTitulo"></h2>
+    <label>Nombre <input id="tNombre" autocomplete="off" autocapitalize="words"></label>
+    <label>Teléfono <input id="tTel" type="tel" autocomplete="off"></label>
+    <div class="botones">
+      <button type="button" id="tContacto">Elegir contacto</button>
+      <button type="button" id="tWhatsapp">Abrir WhatsApp</button>
+    </div>
+    <label>Historia clínica (HC), opcional <input id="tHc" autocomplete="off"></label>
+    <div class="fila"><span id="tDemora"></span>
+      <span><button type="button" id="tMas">+15 min</button> <button type="button" id="tCero">Quitar</button></span></div>
+    <div class="fila">Día y hora <span><input type="date" id="tFecha" required> <select id="tHora"></select></span></div>
+    <button type="button" id="tNotas">Notas</button>
+    <p class="error" id="tError"></p>
+    <div class="botones pie">
+      <button type="button" id="tBorrar" class="peligro">Borrar</button>
+      <button type="button" data-cerrar>Cancelar</button>
+      <button class="principal">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dTurnoNota">
+  <form method="dialog">
+    <h2>Notas del turno</h2>
+    <textarea id="tnTexto" rows="10" aria-label="Notas del turno"></textarea>
+    <div class="botones pie"><button class="principal">Listo</button></div>
+  </form>
+</dialog>
+
+<dialog id="dNota">
+  <form method="dialog" id="formNota">
+    <label>Título <input id="nTitulo" autocomplete="off"></label>
+    <label>Texto <textarea id="nTexto" rows="10" autocomplete="off"></textarea></label>
+    <div class="botones pie">
+      <button type="button" id="nBorrar" class="peligro">Borrar</button>
+      <button type="button" data-cerrar>Cancelar</button>
+      <button class="principal">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dClave">
+  <form method="dialog" id="formClave">
+    <h2>Código de recuperación</h2>
+    <p id="cTexto"></p>
+    <label>Código <input id="cCodigo" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
+    <div class="botones pie">
+      <button type="button" data-cerrar>Cancelar</button>
+      <button class="principal">Aceptar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dCodigo">
+  <form method="dialog">
+    <h2>Tu código de recuperación</h2>
+    <p id="codigo"></p>
+    <p>Sin este código nadie puede abrir los respaldos en otro celular, tampoco tú.</p>
+    <div class="botones pie">
+      <button type="button" id="copiarCodigo">Copiar</button>
+      <button class="principal">Ya lo anoté</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="aviso" role="status" popover="manual"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,405 @@
+import * as B from './boveda.js';
+
+const $ = id => document.getElementById(id);
+const MINUTO = 60000;
+const DIAS = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
+const INICIAL = {
+  agenda: { turnos: {}, notas: [], horario: { sem: [8, 20], finde: [9, 15] }, respaldo: null },
+  banco: { notas: [] },
+};
+let agenda = null, banco = null, dia = sumar(new Date(), 0), vista = 'agenda';
+let abierto = null;      // turno en edición: { clave, demora, nota }
+let notaAbierta = null;  // { parte, id }
+let ocultaDesde = 0, relojRespaldo = 0, dibujado = '', hoyDibujado = '';
+
+// ---------- utilidades ----------
+function el(tipo, props = {}, ...hijos) { const e = Object.assign(document.createElement(tipo), props); e.append(...hijos); return e; }
+const dos = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+const fechaDe = s => { const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d); };
+function sumar(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+function lunesDe(d) { return sumar(d, -((d.getDay() + 6) % 7)); }
+const horarioDe = d => agenda.horario[d.getDay() % 6 ? 'sem' : 'finde'];
+const conDemora = (h, m) => `${Math.floor((h * 60 + m) / 60)}:${dos(m % 60)}`;
+let relojAviso;
+function avisar(t) { const a = $('aviso'); a.hidePopover(); a.textContent = t; a.showPopover(); clearTimeout(relojAviso); relojAviso = setTimeout(() => a.hidePopover(), 4500); }
+function explicar(e) {
+  if (e?.name === 'NotAllowedError') return avisar('No se verificó la huella o el patrón. Prueba otra vez.');
+  if (e?.name === 'QuotaExceededError') return avisar('No hay espacio en el celular: el cambio no se guardó.');
+  avisar(e?.message || 'Algo falló');
+}
+const al = (id, evento, f) => $(id).addEventListener(evento, async e => {
+  try { await f(e); } catch (err) { explicar(err); }
+});
+async function guardarAgenda() { await B.guardar('agenda', agenda); programarRespaldo(); }
+async function guardarBanco() { await B.guardar('banco', banco); programarRespaldo(); }
+
+// ---------- inicio ----------
+async function iniciar() {
+  if (!B.existe()) await B.crear(INICIAL);
+  while (!B.tieneLlave()) {
+    const c = await pedirCodigo('Este celular perdió la llave de la agenda. Escribe tu código para abrirla.');
+    try { if (c) await B.restaurar(B.leerRespaldo(B.texto()), c); } catch (e) { explicar(e); }
+  }
+  agenda = await B.abrirAgenda();
+  dia = sumar(new Date(), 0);
+  ir(vista);
+  navigator.storage?.persist?.();
+}
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) { ocultaDesde = Date.now(); return; }
+  const fuera = Date.now() - ocultaDesde;
+  if (!agenda) return;
+  if (fuera > MINUTO && banco) {
+    if ($('dNota').open && notaAbierta?.parte === 'banco') { try { await guardarNota(); } catch (e) { return explicar(e); } $('dNota').close(); }
+    cerrarBanco();
+  }
+  dibujar();
+});
+
+// ---------- solapas ----------
+function ir(v) {
+  if (v !== 'banco') cerrarBanco();
+  vista = v;
+  for (const s of document.querySelectorAll('#app>section')) s.hidden = s.id !== 'v-' + v;
+  for (const b of document.querySelectorAll('nav button')) b.dataset.v === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  dibujar();
+  scrollTo(0, 0);
+}
+document.querySelector('nav').addEventListener('click', e => { const v = e.target.dataset.v; if (v) ir(v); });
+function dibujar() {
+  if (!agenda) return;
+  ({ agenda: dibujarAgenda, notas: dibujarNotas, banco: dibujarBanco, ajustes: dibujarAjustes })[vista]();
+}
+document.addEventListener('click', e => { if (e.target.matches('[data-cerrar]')) e.target.closest('dialog').close(); });
+
+// ---------- agenda ----------
+function dibujarAgenda() {
+  const ahora = new Date(), hoy = iso(ahora), fecha = iso(dia), lunes = lunesDe(dia);
+  const conTurnos = new Set(Object.keys(agenda.turnos).map(k => k.slice(0, 10)));
+  $('tituloDia').textContent = dia.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('semana').replaceChildren(...DIAS.map((nombre, i) => {
+    const d = sumar(lunes, i), f = iso(d);
+    const b = el('button', { type: 'button', className: 'dia' + (f === hoy ? ' hoy' : '') + (conTurnos.has(f) ? ' con' : '') }, nombre, el('b', { textContent: d.getDate() }));
+    if (f === fecha) b.setAttribute('aria-current', 'date');
+    b.addEventListener('click', () => irADia(d));
+    return b;
+  }));
+  // Los turnos ya cargados se ven aunque luego se achique el horario.
+  const [a, b] = horarioDe(dia), horas = new Set(Array.from({ length: b - a }, (_, i) => a + i));
+  for (const k of Object.keys(agenda.turnos)) if (k.startsWith(fecha)) horas.add(+k.slice(11));
+  $('grilla').replaceChildren(...[...horas].sort((x, y) => x - y).map(h => {
+    const clave = `${fecha}T${dos(h)}`, t = agenda.turnos[clave];
+    const c = el('button', { className: 'celda', type: 'button' }, el('span', { className: 'hora', textContent: `${h}:00` }));
+    c.setAttribute('aria-label', `${DIAS[(dia.getDay() + 6) % 7]} ${dia.getDate()}, ${conDemora(h, t?.demora || 0)}, ${t ? t.nombre || 'sin nombre' : 'libre'}`);
+    if (fecha === hoy && h === ahora.getHours()) c.classList.add('ahora');
+    if (t) {
+      c.classList.add('ocupada');
+      const detalle = [t.hc && `HC ${t.hc}`, t.nota].filter(Boolean).join(' · ');
+      const datos = el('span', { className: 'datos' }, el('strong', { textContent: t.nombre || 'Sin nombre' }));
+      if (detalle) datos.append(el('small', { textContent: detalle }));
+      c.append(datos);
+      if (t.demora) { c.classList.add('tarde'); c.append(el('b', { textContent: `viene ${conDemora(h, t.demora)}` })); }
+    }
+    c.addEventListener('click', () => abrirTurno(clave));
+    return c;
+  }));
+  dibujado = hoy + ahora.getHours(); hoyDibujado = hoy;
+}
+function irADia(d) {
+  const sentido = Math.sign(d - dia);
+  dia = d;
+  dibujarAgenda();
+  if (sentido && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+    $('grilla').animate([{ transform: `translateX(${sentido * 100}%)` }, { transform: 'none' }], { duration: 180, easing: 'ease-out' });
+}
+al('semAnt', 'click', () => irADia(sumar(dia, -7)));
+al('semSig', 'click', () => irADia(sumar(dia, 7)));
+al('semHoy', 'click', () => irADia(sumar(new Date(), 0)));
+
+// Deslizar: el día sigue al dedo; pasado el umbral cambia. Sobre la tira de días cambia la semana.
+function deslizar(zona, dias) {
+  let inicio = null, dx = 0, seMovio = false;
+  const soltar = cambia => {
+    if (!inicio) return;
+    const avanza = dx < 0;
+    inicio = null; zona.style.transform = '';
+    if (cambia && Math.abs(dx) > 50) irADia(sumar(dia, avanza ? dias : -dias));
+  };
+  zona.addEventListener('pointerdown', e => { if (e.isPrimary) { inicio = { x: e.clientX, y: e.clientY }; dx = 0; seMovio = false; } });
+  zona.addEventListener('pointermove', e => {
+    if (!inicio || !e.isPrimary || (e.pointerType === 'mouse' && !e.buttons)) return;
+    dx = e.clientX - inicio.x;
+    if (!seMovio && (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(e.clientY - inicio.y))) return;
+    seMovio = true; zona.style.transform = `translateX(${dx}px)`;
+  });
+  zona.addEventListener('pointerup', () => soltar(seMovio));
+  zona.addEventListener('pointercancel', () => soltar(false));
+  zona.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') soltar(seMovio); });
+  // Al terminar de deslizar no debe abrirse el turno que quedó bajo el dedo.
+  zona.addEventListener('click', e => { if (seMovio) { e.stopPropagation(); e.preventDefault(); seMovio = false; } }, true);
+}
+deslizar($('grilla'), 1);
+deslizar($('semana'), 7);
+
+setInterval(() => {
+  const n = new Date();
+  if (!agenda || vista !== 'agenda' || dibujado === iso(n) + n.getHours()) return;
+  if (hoyDibujado !== iso(n) && iso(dia) === hoyDibujado) dia = sumar(n, 0); // pasó la medianoche
+  dibujarAgenda();
+}, MINUTO / 2);
+
+function llenarHoras(fecha, elegida) {
+  const [a, b] = horarioDe(fechaDe(fecha)), hs = [];
+  for (let h = a; h < b; h++) hs.push(h);
+  if (fecha === abierto.clave.slice(0, 10) && !hs.includes(+abierto.clave.slice(11))) hs.push(+abierto.clave.slice(11));
+  $('tHora').replaceChildren(...hs.sort((x, y) => x - y).map(h => el('option', { value: h, textContent: `${h}:00` })));
+  $('tHora').value = hs.includes(elegida) ? elegida : hs[0];
+}
+function pintarDemora() {
+  $('tDemora').textContent = abierto.demora
+    ? `Demora de ${abierto.demora} min: viene ${conDemora(+$('tHora').value, abierto.demora)}` : 'Sin demora';
+  $('tCero').hidden = !abierto.demora;
+  $('tNotas').textContent = abierto.nota ? 'Notas (con texto)' : 'Notas';
+}
+function abrirTurno(clave) {
+  const t = agenda.turnos[clave], fecha = clave.slice(0, 10), h = +clave.slice(11);
+  abierto = { clave, demora: t?.demora || 0, nota: t?.nota || '' };
+  $('tTitulo').textContent = `${fechaDe(fecha).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' })}, ${h}:00`;
+  $('tNombre').value = t?.nombre || ''; $('tTel').value = t?.tel || ''; $('tHc').value = t?.hc || '';
+  $('tFecha').value = fecha; llenarHoras(fecha, h);
+  $('tError').textContent = ''; $('tBorrar').hidden = !t;
+  $('tContacto').hidden = !navigator.contacts?.select;
+  pintarDemora();
+  $('dTurno').showModal();
+}
+al('tFecha', 'change', () => { if ($('tFecha').value) { llenarHoras($('tFecha').value, +$('tHora').value); pintarDemora(); } });
+al('tHora', 'change', pintarDemora);
+al('tMas', 'click', () => { abierto.demora += 15; pintarDemora(); });
+al('tCero', 'click', () => { abierto.demora = 0; pintarDemora(); });
+al('tNotas', 'click', () => { $('tnTexto').value = abierto.nota; $('dTurnoNota').showModal(); });
+al('dTurnoNota', 'close', () => { if (abierto) { abierto.nota = $('tnTexto').value.trim(); pintarDemora(); } });
+al('tContacto', 'click', async () => {
+  const [c] = await navigator.contacts.select(['name', 'tel']);
+  if (!c) return;
+  if (c.name?.[0]) $('tNombre').value = c.name[0];
+  if (c.tel?.[0]) $('tTel').value = c.tel[0];
+});
+// WhatsApp pide el número internacional; sin prefijo se asume celular argentino.
+export function numeroWhatsapp(tel) {
+  let n = tel.replace(/\D/g, '');
+  if (tel.trim().startsWith('+')) return /^54\d{10}$/.test(n) ? '549' + n.slice(2) : n;
+  if (n.startsWith('00')) return n.slice(2);
+  if (/^549\d{10}$/.test(n)) return n;
+  n = n.replace(/^0/, '');
+  if (n.length === 12) n = n.replace(/^(11|[23]\d\d|[23]\d{3})15/, '$1');
+  return n.length === 10 ? '549' + n : '';
+}
+al('tWhatsapp', 'click', () => {
+  const n = numeroWhatsapp($('tTel').value);
+  if (!n) throw new Error('Escribe el teléfono con código de área, por ejemplo 11 2345 6789');
+  open(`https://wa.me/${n}`, '_blank', 'noopener');
+});
+async function guardarTurno() {
+  if ($('dTurnoNota').open) abierto.nota = $('tnTexto').value.trim();
+  const t = { nombre: $('tNombre').value.trim(), tel: $('tTel').value.trim(), hc: $('tHc').value.trim(), demora: abierto.demora, nota: abierto.nota };
+  const nueva = `${$('tFecha').value || abierto.clave.slice(0, 10)}T${dos($('tHora').value)}`;
+  const vacio = !t.nombre && !t.tel && !t.hc && !t.nota && !t.demora;
+  if (nueva !== abierto.clave && agenda.turnos[nueva]) { $('tError').textContent = 'Esa hora ya está ocupada. Elige otra.'; return false; }
+  const antes = agenda.turnos;
+  agenda.turnos = { ...antes };
+  delete agenda.turnos[abierto.clave];
+  if (!vacio) agenda.turnos[nueva] = t;
+  try { await guardarAgenda(); } catch (e) { agenda.turnos = antes; throw e; }
+  dia = fechaDe(nueva.slice(0, 10));
+  return true;
+}
+al('formTurno', 'submit', async e => {
+  e.preventDefault();
+  if (await guardarTurno()) { $('dTurno').close(); dibujar(); }
+});
+al('tBorrar', 'click', async () => {
+  if (!confirm('¿Borrar este turno?')) return;
+  const antes = agenda.turnos;
+  agenda.turnos = { ...antes }; delete agenda.turnos[abierto.clave];
+  try { await guardarAgenda(); } catch (e) { agenda.turnos = antes; throw e; }
+  $('dTurno').close(); dibujar();
+});
+
+// ---------- notas (las dos solapas) ----------
+const listaDe = parte => (parte === 'banco' ? banco : agenda).notas;
+function tarjetas(parte, vacio) {
+  const ns = listaDe(parte);
+  if (!ns.length) return [el('li', { textContent: vacio })];
+  return ns.map(n => {
+    const b = el('div', { className: 'botones' }, el('button', { textContent: 'Editar', onclick: () => abrirNota(parte, n.id) }));
+    if (parte === 'banco') b.append(el('button', { textContent: 'Copiar texto', onclick: () => navigator.clipboard.writeText(n.texto).then(() => avisar('Copiado'), explicar) }));
+    return el('li', {}, el('strong', { textContent: n.titulo || 'Sin título' }), el('p', { textContent: n.texto }),
+      el('small', { textContent: new Date(n.fecha).toLocaleDateString('es') }), b);
+  });
+}
+function dibujarNotas() { $('listaNotas').replaceChildren(...tarjetas('agenda', 'Todavía no hay notas.')); }
+function abrirNota(parte, id) {
+  const n = listaDe(parte).find(x => x.id === id);
+  notaAbierta = { parte, id };
+  $('nTitulo').value = n?.titulo || ''; $('nTexto').value = n?.texto || '';
+  $('nBorrar').hidden = !n;
+  $('dNota').showModal();
+}
+async function cambiarNotas(parte, lista) {
+  const caja = parte === 'banco' ? banco : agenda, antes = caja.notas;
+  caja.notas = lista;
+  try { await (parte === 'banco' ? guardarBanco() : guardarAgenda()); } catch (e) { caja.notas = antes; throw e; }
+}
+async function guardarNota() {
+  const { parte, id } = notaAbierta, titulo = $('nTitulo').value.trim(), texto = $('nTexto').value.trim();
+  const resto = listaDe(parte).filter(n => n.id !== id);
+  if (!titulo && !texto && !id) return;
+  await cambiarNotas(parte, [{ id: id || crypto.randomUUID(), titulo, texto, fecha: Date.now() }, ...resto]);
+}
+al('nuevaNota', 'click', () => abrirNota('agenda', null));
+al('nuevoBanco', 'click', () => abrirNota('banco', null));
+al('formNota', 'submit', async e => { e.preventDefault(); await guardarNota(); $('dNota').close(); dibujar(); });
+al('nBorrar', 'click', async () => {
+  if (!confirm('¿Borrar esta nota?')) return;
+  await cambiarNotas(notaAbierta.parte, listaDe(notaAbierta.parte).filter(n => n.id !== notaAbierta.id));
+  $('dNota').close(); dibujar();
+});
+al('dNota', 'close', () => { $('nTitulo').value = $('nTexto').value = ''; });
+
+// ---------- notas de interés ----------
+function cerrarBanco() { banco = null; B.cerrar('banco'); $('listaBanco').replaceChildren(); $('nuevoBanco').hidden = true; $('bancoCerrado').hidden = false; }
+function dibujarBanco() {
+  const lista = B.tieneHuella();
+  $('bancoCerrado').hidden = !!banco; $('nuevoBanco').hidden = !banco;
+  $('textoBanco').textContent = lista
+    ? 'Tus datos bancarios están cerrados. Se vuelven a cerrar al salir de esta solapa.'
+    : 'Aquí guardas tus datos bancarios. Se abren solo con la huella o el patrón de este celular.';
+  $('abrirHuella').textContent = lista ? 'Abrir con huella o patrón' : 'Activar huella o patrón';
+  $('huellaFalla').hidden = !lista;
+  $('listaBanco').replaceChildren(...(banco ? tarjetas('banco', 'Aquí puedes anotar tus cuentas, CBU y alias.') : []));
+}
+al('abrirHuella', 'click', async () => {
+  const nueva = !B.tieneHuella();
+  if (nueva) avisar('El celular te pedirá la huella o el patrón dos veces');
+  const datos = await (nueva ? B.activarHuella() : B.abrirBanco());
+  if (nueva) { programarRespaldo(); verCodigo(datos.codigo); }
+  if (vista !== 'banco') return B.cerrar('banco');
+  banco = datos; dibujarBanco();
+});
+al('huellaFalla', 'click', async () => {
+  const c = await pedirCodigo('Con el código puedes registrar la huella o el patrón otra vez.');
+  if (!c) return;
+  await B.quitarHuella(c);
+  dibujarBanco(); avisar('Listo. Ahora toca "Activar huella o patrón".');
+});
+
+// ---------- ajustes ----------
+function pedirCodigo(texto) {
+  $('cTexto').textContent = texto; $('cCodigo').value = '';
+  const d = $('dClave'); d.returnValue = ''; d.showModal();
+  return new Promise(ok => d.addEventListener('close', () => {
+    ok(d.returnValue === 'si' ? $('cCodigo').value : null);
+    $('cCodigo').value = '';
+  }, { once: true }));
+}
+$('formClave').addEventListener('submit', e => { e.preventDefault(); $('dClave').close('si'); });
+function verCodigo(c) { $('codigo').textContent = B.mostrarCodigo(c); $('dCodigo').showModal(); }
+al('dCodigo', 'close', () => { $('codigo').textContent = ''; });
+al('copiarCodigo', 'click', async () => { await navigator.clipboard.writeText($('codigo').textContent); avisar('Copiado'); });
+al('verCodigo', 'click', async () => {
+  let c = B.codigoEquipo();
+  if (!c) { c = (await B.abrirBanco()).codigo; B.cerrar('banco'); }
+  verCodigo(c);
+});
+function dibujarAjustes() {
+  for (const g of ['sem', 'finde']) for (const i of [0, 1]) {
+    const s = $(`h-${g}-${i}`);
+    s.replaceChildren(...Array.from({ length: 17 }, (_, k) => el('option', { value: k + 6, textContent: `${k + 6}:00` })));
+    s.value = agenda.horario[g][i];
+  }
+  $('resUrl').value = agenda.respaldo?.url || ''; $('resToken').value = agenda.respaldo?.token || '';
+  if (!$('estadoRespaldo').textContent) $('estadoRespaldo').textContent = agenda.respaldo ? 'Se respalda solo después de cada cambio.' : 'Todavía no está configurado.';
+}
+for (const g of ['sem', 'finde']) for (const i of [0, 1]) al(`h-${g}-${i}`, 'change', async () => {
+  const antes = agenda.horario, nuevo = [+$(`h-${g}-0`).value, +$(`h-${g}-1`).value];
+  if (nuevo[0] >= nuevo[1]) { dibujarAjustes(); throw new Error('La hora de inicio debe ser anterior a la de cierre'); }
+  agenda.horario = { ...antes, [g]: nuevo };
+  try { await guardarAgenda(); } catch (e) { agenda.horario = antes; dibujarAjustes(); throw e; }
+  avisar('Horario actualizado');
+});
+// ---------- respaldo ----------
+async function servidor(cfg, metodo, nombre = '', cuerpo) {
+  let r;
+  try {
+    r = await fetch(`${cfg.url.replace(/\/+$/, '')}/api/respaldos${nombre && '/' + encodeURIComponent(nombre)}`,
+      { method: metodo, body: cuerpo, headers: { Authorization: `Bearer ${cfg.token}` }, cache: 'no-store' });
+  } catch { throw new Error('No se pudo conectar con el servidor de respaldo'); }
+  if (r.status === 401) throw new Error('El código de acceso del respaldo no es correcto');
+  if (!r.ok) throw new Error(`El servidor de respaldo respondió ${r.status}`);
+  return r;
+}
+async function respaldar() {
+  clearTimeout(relojRespaldo); relojRespaldo = 0;
+  await servidor(agenda.respaldo, 'PUT', '', B.texto());
+  $('estadoRespaldo').textContent = `Último respaldo: hoy ${new Date().toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}`;
+}
+function programarRespaldo() {
+  if (!agenda?.respaldo) return;
+  clearTimeout(relojRespaldo);
+  relojRespaldo = setTimeout(async () => {
+    if (!agenda?.respaldo) return;
+    try { await respaldar(); }
+    catch (e) { $('estadoRespaldo').textContent = `Falta respaldar: ${e.message}`; avisar(`Guardado en el celular, sin respaldo: ${e.message}`); }
+  }, 3000);
+}
+window.addEventListener('online', programarRespaldo);
+al('formRespaldo', 'submit', async e => {
+  e.preventDefault();
+  const token = $('resToken').value.trim(), url = $('resUrl').value.trim();
+  if (!token) { agenda.respaldo = null; await guardarAgenda(); $('estadoRespaldo').textContent = 'Respaldo automático apagado.'; return; }
+  const cfg = { url, token };
+  await servidor(cfg, 'GET');
+  agenda.respaldo = cfg;
+  await guardarAgenda(); await respaldar(); avisar('Respaldo guardado en el VPS');
+  if (B.codigoEquipo()) verCodigo(B.codigoEquipo());
+});
+async function listar(cfg, ul, restaurar) {
+  const rs = await (await servidor(cfg, 'GET')).json();
+  ul.replaceChildren(...(rs.length ? rs.map(r => el('li', {},
+    el('strong', { textContent: new Date(r.fecha).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' }) }),
+    el('p', {}, el('small', { textContent: `${r.nombre}, ${Math.ceil(r.bytes / 1024)} KB` })),
+    el('div', { className: 'botones' },
+      el('button', { type: 'button', textContent: 'Restaurar', onclick: async () => { try { await restaurar(await (await servidor(cfg, 'GET', r.nombre)).text()); } catch (e) { explicar(e); } } }),
+      el('button', { type: 'button', className: 'peligro', textContent: 'Borrar', onclick: async () => {
+        if (!confirm('¿Borrar este respaldo del VPS? No se puede deshacer.')) return;
+        try { await servidor(cfg, 'DELETE', r.nombre); await listar(cfg, ul, restaurar); } catch (e) { explicar(e); }
+      } }))))
+    : [el('li', { textContent: 'No hay respaldos.' })]));
+}
+async function restaurar(t) {
+  const b = B.leerRespaldo(t);
+  const c = await pedirCodigo('Se reemplazará todo lo que hay en este celular por ese respaldo. Escribe el código de recuperación que tenía.');
+  if (!c) return;
+  clearTimeout(relojRespaldo);
+  await B.restaurar(b, c);
+  cerrarBanco(); agenda = await B.abrirAgenda(); $('listaRespaldos').replaceChildren(); $('estadoRespaldo').textContent = '';
+  dia = sumar(new Date(), 0); ir('agenda');
+  avisar('Respaldo restaurado');
+}
+al('verRespaldos', 'click', async () => {
+  if (!agenda.respaldo) throw new Error('Primero configura el respaldo');
+  await listar(agenda.respaldo, $('listaRespaldos'), restaurar);
+});
+al('archivoAjustes', 'change', async e => {
+  const f = e.target.files[0];
+  if (f) try { await restaurar(await f.text()); } finally { e.target.value = ''; }
+});
+al('exportar', 'click', () => {
+  const u = URL.createObjectURL(new Blob([B.texto()], { type: 'application/json' }));
+  el('a', { href: u, download: `agenda-${iso(new Date())}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(u), MINUTO);
+});
+
+iniciar().catch(explicar);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -1,0 +1,26 @@
+# Agenda de turnos
+
+App web para el celular: un día por pantalla en celdas de 1 hora (se desliza con el dedo), demoras de 15 minutos, notas y una solapa privada con huella.
+
+El código es público; los datos no. Todo se cifra en el celular (AES-256) y este repositorio nunca contiene turnos ni notas.
+
+- `docs/`: la app, sin dependencias ni compilación. Se publica con GitHub Pages (rama `main`, carpeta `/docs`).
+- `servidor/respaldo.py`: guarda, lista y borra las copias cifradas. Solo necesita Python 3.
+
+## Servidor de respaldo
+
+    python3 servidor/respaldo.py
+
+Escucha en `127.0.0.1:8095` y crea el código de acceso en `servidor/codigo.txt`. Desde el celular hace falta HTTPS; con Caddy:
+
+    agenda.ejemplo.com {
+        reverse_proxy 127.0.0.1:8095
+    }
+
+En la app: Ajustes, Respaldo en el VPS, poner la dirección y el código.
+
+## Importante
+
+- La agenda abre sin pedir nada: quien tenga el celular desbloqueado puede ver los turnos. Los datos bancarios piden huella o patrón.
+- El código de recuperación (Ajustes) es lo único que abre los respaldos en otro celular. Hay que anotarlo una vez.
+- La huella queda ligada a la dirección web: si cambia, hay que restaurar un respaldo y activarla de nuevo.
