@@ -92,9 +92,10 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 #dHistoria header{position:sticky;top:0;z-index:1;margin:0 -1rem;padding:0 1rem}
 #dHistoria h2{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #hEstado{color:var(--suave);font-size:.9rem}
-.entrada{border-top:1px solid var(--linea);padding:.8rem 0}
-.entrada .fila{margin:0 0 .5rem}
-.entrada textarea{display:block;width:100%;min-height:8rem;field-sizing:content;line-height:1.5;color:var(--tinta)}
+.entrada .fila{margin:.9rem 0 0;flex-wrap:nowrap}
+.entrada b{color:var(--rojo);font-size:.95rem;font-variant-numeric:tabular-nums}
+.entrada .peligro{min-height:40px;padding:0 .4rem;border:0;background:none;font-size:.85rem}
+.entrada textarea{display:block;width:100%;min-height:3.6rem;field-sizing:content;resize:none;overflow:hidden;padding:0;border:0;border-radius:0;font-size:1.05rem;line-height:1.8rem;color:var(--tinta);background:repeating-linear-gradient(transparent 0 calc(1.8rem - 1px),var(--linea) calc(1.8rem - 1px) 1.8rem)}
 .error{color:var(--mal);margin:.4rem 0}.error:empty{display:none}
 #aviso{position:fixed;inset:auto auto 80px 50%;margin:0;border:0;transform:translateX(-50%);z-index:9;width:max-content;max-width:92vw;background:var(--texto);color:var(--fondo);padding:.7rem 1rem;border-radius:8px}
 </style>
@@ -225,8 +226,7 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 </dialog>
 
 <dialog id="dHistoria">
-  <header><h2 id="hTitulo"></h2><button type="button" data-cerrar class="principal">Listo</button></header>
-  <div class="fila"><button type="button" id="hNueva">Agregar fecha</button><span id="hEstado" role="status"></span></div>
+  <header><h2 id="hTitulo"></h2><span id="hEstado" role="status"></span><button type="button" data-cerrar class="principal">Listo</button></header>
   <div id="hLista"></div>
 </dialog>
 
@@ -267,6 +267,6 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 </dialog>
 
 <div id="aviso" role="status" popover="manual"></div>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

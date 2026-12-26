@@ -1,6 +1,6 @@
 // Red primero, copia local si no hay conexión. Nunca guarda respuestas de /api/.
-const CACHE = 'agenda-turnos-5';
-const ARCHIVOS = ['./', 'app.js?v=5', 'boveda.js?v=5', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png'];
+const CACHE = 'agenda-turnos-6';
+const ARCHIVOS = ['./', 'app.js?v=6', 'boveda.js?v=6', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS.map(a => new Request(a, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
   .then(ks => Promise.all(ks.filter(k => k.startsWith('agenda-turnos-') && k !== CACHE).map(k => caches.delete(k))))

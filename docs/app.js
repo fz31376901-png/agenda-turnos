@@ -1,4 +1,4 @@
-import * as B from './boveda.js?v=5';
+import * as B from './boveda.js?v=6';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -329,7 +329,8 @@ async function borrarPaciente(id) {
 al('pBorrar', 'click', () => borrarPaciente(pacienteAbierto));
 
 // ---------- historia clínica ----------
-// Cada ficha tiene `historia`: [{ id, fecha, texto }]. Se guarda sola mientras se escribe.
+// Como un cuaderno: cada ficha tiene `historia`: [{ id, fecha, hora, texto }] en orden de escritura.
+// Al final siempre hay un renglón libre; al empezar a escribir toma la fecha y la hora del celular.
 let fichaHistoria = null, relojHistoria = 0;
 const deHistoria = () => agenda.pacientes.find(p => p.id === fichaHistoria);
 async function guardarHistoria() {
@@ -346,39 +347,54 @@ function cambiarHistoria(historia) {
   agenda.pacientes = agenda.pacientes.map(p => p.id === fichaHistoria ? { ...p, historia } : p);
   anotarCambio();
 }
+const selloDe = x => `${x.fecha.split('-').reverse().join('/')}${x.hora ? ` ${x.hora}` : ''}`;
+function ahoraMismo() { const d = new Date(); return { fecha: iso(d), hora: `${dos(d.getHours())}:${dos(d.getMinutes())}` }; }
 function filaHistoria(x) {
-  const fecha = el('input', { type: 'date', value: x.fecha }), texto = el('textarea', { value: x.texto, placeholder: 'Escribe aquí' });
-  fecha.setAttribute('aria-label', 'Fecha'); texto.setAttribute('aria-label', 'Texto de la historia clínica');
-  fecha.addEventListener('change', () => { if (fecha.value) { x.fecha = fecha.value; anotarCambio(); } else fecha.value = x.fecha; });
-  texto.addEventListener('input', () => { x.texto = texto.value; anotarCambio(); });
-  const caja = el('div', { className: 'entrada' }, el('div', { className: 'fila' }, fecha, el('button', { type: 'button', className: 'peligro', textContent: 'Borrar', onclick: () => {
-    if (x.texto.trim() && !confirm('¿Borrar esta parte de la historia clínica? No se puede deshacer.')) return;
+  let guardada = !!x;
+  x ??= { id: crypto.randomUUID(), ...ahoraMismo(), texto: '' };
+  const sello = el('b', { textContent: selloDe(x) }), texto = el('textarea', { value: x.texto, rows: 2, placeholder: guardada ? '' : 'Escribe aquí' });
+  texto.setAttribute('aria-label', `Historia clínica, ${selloDe(x)}`);
+  const alto = () => { texto.style.height = 'auto'; texto.style.height = `${texto.scrollHeight}px`; };
+  const borrar = el('button', { type: 'button', className: 'peligro', textContent: 'Borrar', hidden: !guardada, onclick: () => {
+    if (x.texto.trim() && !confirm(`¿Borrar lo anotado el ${selloDe(x)}? No se puede deshacer.`)) return;
     cambiarHistoria(deHistoria().historia.filter(y => y.id !== x.id));
-    caja.remove();
-  } })), texto);
+    caja.remove(); renglonLibre();
+  } });
+  texto.addEventListener('input', () => {
+    x.texto = texto.value;
+    if (guardada) anotarCambio();
+    else if (x.texto.trim()) {
+      guardada = true; borrar.hidden = false;
+      Object.assign(x, ahoraMismo()); sello.textContent = selloDe(x);
+      cambiarHistoria([...(deHistoria().historia || []), x]);
+    }
+    alto();
+  });
+  texto.addEventListener('blur', () => { if (guardada && fichaHistoria) renglonLibre(); });
+  const caja = el('div', { className: 'entrada' }, el('div', { className: 'fila' }, sello, borrar), texto);
+  caja.libre = () => !guardada; caja.alto = alto;
   return caja;
 }
-function agregarFecha() {
-  const x = { id: crypto.randomUUID(), fecha: iso(new Date()), texto: '' };
-  cambiarHistoria([x, ...(deHistoria().historia || [])]);
-  const caja = filaHistoria(x);
-  $('hLista').prepend(caja);
-  caja.querySelector('textarea').focus();
+function renglonLibre() {
+  if ($('hLista').lastElementChild?.libre()) return;
+  $('hLista').append(filaHistoria());
 }
 function abrirHistoria(id) {
   fichaHistoria = id;
-  const p = deHistoria(), hs = [...(p.historia || [])].sort((a, b) => b.fecha.localeCompare(a.fecha));
-  $('hTitulo').textContent = nombreDe(p); $('hEstado').textContent = 'Se guarda solo';
-  $('hLista').replaceChildren(...hs.map(filaHistoria));
+  const p = deHistoria(), orden = x => x.fecha + (x.hora || '');
+  $('hTitulo').textContent = nombreDe(p); $('hEstado').textContent = '';
+  $('hLista').replaceChildren(...[...(p.historia || [])].sort((a, b) => orden(a).localeCompare(orden(b))).map(x => filaHistoria(x)));
+  renglonLibre();
   $('dHistoria').showModal();
-  if (!hs.length) agregarFecha();
+  for (const c of $('hLista').children) c.alto();
+  $('hLista').lastElementChild.querySelector('textarea').focus();
+  $('dHistoria').scrollTop = $('dHistoria').scrollHeight;
 }
-al('hNueva', 'click', agregarFecha);
 al('dHistoria', 'close', async () => {
   const hs = deHistoria()?.historia || [];
   if (hs.some(x => !x.texto.trim())) cambiarHistoria(hs.filter(x => x.texto.trim())); // las vacías no se conservan
   await guardarHistoria();
-  $('hLista').replaceChildren(); fichaHistoria = null;
+  fichaHistoria = null; $('hLista').replaceChildren();
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) guardarHistoria(); });
 window.addEventListener('pagehide', guardarHistoria);
