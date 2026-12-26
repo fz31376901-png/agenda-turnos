@@ -1,5 +1,6 @@
 respaldos/
-servidor/codigo.txt
+servidor/codigos/
+instalar_admin.sh
 __pycache__/
 CLAUDE.md
 publicar/

@@ -11,7 +11,7 @@ El código es público; los datos no. Todo se cifra en el celular (AES-256) y es
 
     python3 servidor/respaldo.py
 
-Escucha en `127.0.0.1:8095` y crea el código de acceso en `servidor/codigo.txt`. Desde el celular hace falta HTTPS; con Caddy:
+Escucha en `127.0.0.1:8095`. Cada celular lleva su propio código y solo ve sus copias; se crea con `python3 servidor/respaldo.py nuevo mi-celular` y queda en `servidor/codigos/mi-celular.txt`. Desde el celular hace falta HTTPS; con Caddy:
 
     agenda.ejemplo.com {
         reverse_proxy 127.0.0.1:8095
