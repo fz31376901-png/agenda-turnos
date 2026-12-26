@@ -1,4 +1,4 @@
-import * as B from './boveda.js?v=2';
+import * as B from './boveda.js?v=3';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -424,7 +424,7 @@ let pedidoInstalar = null;
 const instalada = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 $('instalar').hidden = instalada;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedidoInstalar = e; });
-window.addEventListener('appinstalled', () => { $('instalar').hidden = true; avisar('Listo: busca el ícono Agenda en tu teléfono'); });
+window.addEventListener('appinstalled', () => { $('instalar').hidden = true; avisar('Listo: busca el ícono TURNOS en tu teléfono'); });
 al('instalar', 'click', async () => {
   if (!pedidoInstalar) return avisar(/iPhone|iPad/.test(navigator.userAgent)
     ? 'En Safari toca Compartir y luego "Agregar a inicio"' : 'En Chrome toca ⋮ arriba a la derecha y luego "Instalar app" o "Agregar a la pantalla principal"');
