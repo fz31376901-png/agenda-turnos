@@ -31,7 +31,7 @@ header{height:60px;display:flex;align-items:center;gap:.4rem;padding:0 .6rem;bac
 header h2{flex:1}
 .cuerpo{padding:.8rem;max-width:36rem;margin:auto}
 .cuerpo button{margin:.2rem .3rem .2rem 0}
-nav{position:sticky;top:0;z-index:4;display:grid;grid-template-columns:repeat(4,1fr);background:var(--fondo);border-bottom:1px solid var(--linea);padding-top:env(safe-area-inset-top)}
+nav{position:sticky;top:0;z-index:4;display:grid;grid-template-columns:repeat(5,auto);background:var(--fondo);border-bottom:1px solid var(--linea);padding-top:env(safe-area-inset-top)}
 nav button{min-height:48px;border:0;border-radius:0;background:none;padding:0;font-size:.95rem;color:var(--suave)}
 nav button[aria-current]{color:var(--rojo);font-weight:700;box-shadow:inset 0 -3px var(--rojo)}
 #instalar{display:block;width:calc(100% - 1.4rem);margin:.6rem .7rem 0;background:var(--marca);border-color:var(--marca);color:var(--sobre);font-weight:600}
@@ -81,6 +81,13 @@ nav button[aria-current]{color:var(--rojo);font-weight:700;box-shadow:inset 0 -3
 dialog{width:min(94vw,30rem);max-height:92dvh;overflow:auto;border:1px solid var(--linea);border-radius:14px;padding:1rem;background:var(--fondo);color:var(--texto)}
 dialog::backdrop{background:#0009}
 #codigo{font:600 1.35rem/1.5 ui-monospace,monospace;text-align:center;user-select:all;overflow-wrap:anywhere}
+#tSugeridos{list-style:none;margin:-.4rem 0 .6rem;padding:0;border:1px solid var(--marca);border-radius:8px;overflow:hidden}
+#tSugeridos:empty{display:none}
+#tSugeridos button{display:block;width:100%;border:0;border-bottom:1px solid var(--linea);border-radius:0;text-align:left;line-height:1.25}
+#tSugeridos li:last-child button{border-bottom:0}
+#tSugeridos small{display:block;color:var(--suave)}
+.casilla{display:flex;align-items:center;gap:.6rem;color:var(--texto);font-size:1rem}
+label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(--marca)}
 .error{color:var(--mal);margin:.4rem 0}.error:empty{display:none}
 #aviso{position:fixed;inset:auto auto 80px 50%;margin:0;border:0;transform:translateX(-50%);z-index:9;width:max-content;max-width:92vw;background:var(--texto);color:var(--fondo);padding:.7rem 1rem;border-radius:8px}
 </style>
@@ -90,6 +97,7 @@ dialog::backdrop{background:#0009}
 <div id="app">
   <nav>
     <button data-v="agenda">Agenda</button>
+    <button data-v="pacientes">Pacientes</button>
     <button data-v="notas">Notas</button>
     <button data-v="banco">Interés</button>
     <button data-v="ajustes">Ajustes</button>
@@ -110,6 +118,12 @@ dialog::backdrop{background:#0009}
       <div><b id="mesNombre"></b><div id="tira"></div></div>
       <button id="mesSig" aria-label="Mes siguiente">›</button>
     </div>
+  </section>
+
+  <section id="v-pacientes" hidden>
+    <header><h2>Pacientes</h2><button id="nuevoPaciente">Nuevo</button></header>
+    <div class="cuerpo"><label>Buscar por nombre, apellido, DNI o teléfono <input id="buscar" type="search" autocomplete="off"></label></div>
+    <ul id="listaPacientes" class="lista"></ul>
   </section>
 
   <section id="v-notas" hidden>
@@ -159,13 +173,12 @@ dialog::backdrop{background:#0009}
 <dialog id="dTurno">
   <form method="dialog" id="formTurno">
     <h2 id="tTitulo"></h2>
-    <label>Nombre <input id="tNombre" autocomplete="off" autocapitalize="words"></label>
+    <label>Nombre del paciente <input id="tNombre" autocomplete="off" autocapitalize="words" placeholder="Escribe nombre, DNI o teléfono" aria-controls="tSugeridos"></label>
+    <ul id="tSugeridos" aria-label="Pacientes encontrados"></ul>
+    <label>DNI, opcional <input id="tDni" inputmode="numeric" autocomplete="off" placeholder="8 números"></label>
     <label>Teléfono <input id="tTel" type="tel" autocomplete="off"></label>
-    <div class="botones">
-      <button type="button" id="tContacto">Elegir contacto</button>
-      <button type="button" id="tWhatsapp">Abrir WhatsApp</button>
-    </div>
     <label>Historia clínica (HC), opcional <input id="tHc" autocomplete="off"></label>
+    <label id="tFilaAgregar" class="casilla"><input type="checkbox" id="tAgregar"> Guardar también en Pacientes</label>
     <div class="fila"><span id="tDemora"></span>
       <span><button type="button" id="tMas">+15 min</button> <button type="button" id="tCero">Quitar</button></span></div>
     <div class="fila">Día y hora <span><input type="date" id="tFecha" required> <select id="tHora"></select></span></div>
@@ -184,6 +197,23 @@ dialog::backdrop{background:#0009}
     <h2>Notas del turno</h2>
     <textarea id="tnTexto" rows="10" aria-label="Notas del turno"></textarea>
     <div class="botones pie"><button class="principal">Listo</button></div>
+  </form>
+</dialog>
+
+<dialog id="dPaciente">
+  <form method="dialog" id="formPaciente">
+    <h2 id="pTitulo"></h2>
+    <label>Nombre <input id="pNombre" autocomplete="off" autocapitalize="words"></label>
+    <label>Apellido <input id="pApellido" autocomplete="off" autocapitalize="words"></label>
+    <label>DNI, opcional <input id="pDni" inputmode="numeric" autocomplete="off" placeholder="8 números"></label>
+    <label>Teléfono <input id="pTel" type="tel" autocomplete="off"></label>
+    <label>Historia clínica (HC), opcional <input id="pHc" autocomplete="off"></label>
+    <p class="error" id="pError"></p>
+    <div class="botones pie">
+      <button type="button" id="pBorrar" class="peligro">Borrar</button>
+      <button type="button" data-cerrar>Cancelar</button>
+      <button class="principal">Guardar</button>
+    </div>
   </form>
 </dialog>
 
@@ -224,6 +254,6 @@ dialog::backdrop{background:#0009}
 </dialog>
 
 <div id="aviso" role="status" popover="manual"></div>
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

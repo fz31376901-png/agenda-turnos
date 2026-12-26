@@ -1,15 +1,16 @@
-import * as B from './boveda.js?v=3';
+import * as B from './boveda.js?v=4';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
 const LETRAS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const DIAS = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
 const INICIAL = {
-  agenda: { turnos: {}, notas: [], horario: { sem: [8, 20], finde: [9, 15] }, respaldo: null },
+  agenda: { turnos: {}, pacientes: [], notas: [], horario: { sem: [8, 20], finde: [9, 15] }, respaldo: null },
   banco: { notas: [] },
 };
 let agenda = null, banco = null, dia = sumar(new Date(), 0), vista = 'agenda';
-let abierto = null;      // turno en edición: { clave, demora, nota }
+let abierto = null;      // turno en edición: { clave, demora, nota, paciente (id) }
+let pacienteAbierto = null;
 let notaAbierta = null;  // { parte, id }
 let ocultaDesde = 0, relojRespaldo = 0, dibujado = '', hoyDibujado = '';
 
@@ -41,7 +42,7 @@ async function iniciar() {
     const c = await pedirCodigo('Este celular perdió la llave de la agenda. Escribe tu código para abrirla.');
     try { if (c) await B.restaurar(B.leerRespaldo(B.texto()), c); } catch (e) { explicar(e); }
   }
-  agenda = await B.abrirAgenda();
+  agenda = await B.abrirAgenda(); agenda.pacientes ??= [];
   dia = sumar(new Date(), 0);
   ir(vista);
   navigator.storage?.persist?.();
@@ -69,7 +70,7 @@ function ir(v) {
 document.querySelector('nav').addEventListener('click', e => { const v = e.target.dataset.v; if (v) ir(v); });
 function dibujar() {
   if (!agenda) return;
-  ({ agenda: dibujarAgenda, notas: dibujarNotas, banco: dibujarBanco, ajustes: dibujarAjustes })[vista]();
+  ({ agenda: dibujarAgenda, pacientes: dibujarPacientes, notas: dibujarNotas, banco: dibujarBanco, ajustes: dibujarAjustes })[vista]();
 }
 document.addEventListener('click', e => { if (e.target.matches('[data-cerrar]')) e.target.closest('dialog').close(); });
 
@@ -182,12 +183,12 @@ function pintarDemora() {
 }
 function abrirTurno(clave) {
   const t = agenda.turnos[clave], fecha = clave.slice(0, 10), h = +clave.slice(11);
-  abierto = { clave, demora: t?.demora || 0, nota: t?.nota || '' };
+  abierto = { clave, demora: t?.demora || 0, nota: t?.nota || '', paciente: t?.paciente || null };
   $('tTitulo').textContent = `${fechaDe(fecha).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' })}, ${h}:00`;
-  $('tNombre').value = t?.nombre || ''; $('tTel').value = t?.tel || ''; $('tHc').value = t?.hc || '';
+  $('tNombre').value = t?.nombre || ''; $('tTel').value = t?.tel || ''; $('tHc').value = t?.hc || ''; $('tDni').value = t?.dni || '';
+  $('tAgregar').checked = !t; $('tSugeridos').replaceChildren(); pintarAgregar();
   $('tFecha').value = fecha; llenarHoras(fecha, h);
   $('tError').textContent = ''; $('tBorrar').hidden = !t;
-  $('tContacto').hidden = !navigator.contacts?.select;
   pintarDemora();
   $('dTurno').showModal();
 }
@@ -197,38 +198,54 @@ al('tMas', 'click', () => { abierto.demora += 15; pintarDemora(); });
 al('tCero', 'click', () => { abierto.demora = 0; pintarDemora(); });
 al('tNotas', 'click', () => { $('tnTexto').value = abierto.nota; $('dTurnoNota').showModal(); });
 al('dTurnoNota', 'close', () => { if (abierto) { abierto.nota = $('tnTexto').value.trim(); pintarDemora(); } });
-al('tContacto', 'click', async () => {
-  const [c] = await navigator.contacts.select(['name', 'tel']);
-  if (!c) return;
-  if (c.name?.[0]) $('tNombre').value = c.name[0];
-  if (c.tel?.[0]) $('tTel').value = c.tel[0];
-});
-// WhatsApp pide el número internacional; sin prefijo se asume celular argentino.
-export function numeroWhatsapp(tel) {
-  let n = tel.replace(/\D/g, '');
-  if (tel.trim().startsWith('+')) return /^54\d{10}$/.test(n) ? '549' + n.slice(2) : n;
-  if (n.startsWith('00')) return n.slice(2);
-  if (/^549\d{10}$/.test(n)) return n;
-  n = n.replace(/^0/, '');
-  if (n.length === 12) n = n.replace(/^(11|[23]\d\d|[23]\d{3})15/, '$1');
-  return n.length === 10 ? '549' + n : '';
+
+// Autocompletar: busca en Pacientes mientras se escribe el nombre, el DNI o el teléfono.
+function pintarAgregar() { $('tFilaAgregar').hidden = !!abierto.paciente || !$('tNombre').value.trim(); }
+function ponerPaciente(p) {
+  abierto.paciente = p.id;
+  $('tNombre').value = nombreDe(p); $('tDni').value = p.dni; $('tTel').value = p.tel; $('tHc').value = p.hc;
+  $('tSugeridos').replaceChildren(); $('tError').textContent = '';
+  pintarAgregar();
 }
-al('tWhatsapp', 'click', () => {
-  const n = numeroWhatsapp($('tTel').value);
-  if (!n) throw new Error('Escribe el teléfono con código de área, por ejemplo 11 2345 6789');
-  open(`https://wa.me/${n}`, '_blank', 'noopener');
+al('tNombre', 'input', () => {
+  const texto = $('tNombre').value, p = agenda.pacientes.find(x => x.id === abierto.paciente);
+  if (abierto.paciente && (!p || texto.trim() !== nombreDe(p))) {
+    // Ya es otra persona: no deben quedar los datos del paciente anterior.
+    abierto.paciente = null;
+    if (p) for (const [id, campo] of [['tDni', 'dni'], ['tTel', 'tel'], ['tHc', 'hc']]) if ($(id).value.trim() === p[campo]) $(id).value = '';
+    $('tAgregar').checked = true;
+  }
+  $('tSugeridos').replaceChildren(...(texto.trim() ? buscarPacientes(texto).slice(0, 5) : []).map(x =>
+    el('li', {}, el('button', { type: 'button', onclick: () => ponerPaciente(x) }, nombreDe(x), el('small', { textContent: datosDe(x) })))));
+  pintarAgregar();
 });
 async function guardarTurno() {
   if ($('dTurnoNota').open) abierto.nota = $('tnTexto').value.trim();
-  const t = { nombre: $('tNombre').value.trim(), tel: $('tTel').value.trim(), hc: $('tHc').value.trim(), demora: abierto.demora, nota: abierto.nota };
+  const t = { nombre: $('tNombre').value.trim(), dni: $('tDni').value, tel: $('tTel').value.trim(), hc: $('tHc').value.trim(), demora: abierto.demora, nota: abierto.nota };
   const nueva = `${$('tFecha').value || abierto.clave.slice(0, 10)}T${dos($('tHora').value)}`;
-  const vacio = !t.nombre && !t.tel && !t.hc && !t.nota && !t.demora;
+  const vacio = !t.nombre && !t.dni && !t.tel && !t.hc && !t.nota && !t.demora;
+  if (t.dni && t.dni.length !== 8) { $('tError').textContent = ERROR_DNI; return false; }
   if (nueva !== abierto.clave && agenda.turnos[nueva]) { $('tError').textContent = 'Esa hora ya está ocupada. Elige otra.'; return false; }
-  const antes = agenda.turnos;
+  const antes = agenda.turnos, pacientesAntes = agenda.pacientes;
+  if (t.dni) {
+    const otro = agenda.pacientes.find(p => p.dni === t.dni && p.id !== abierto.paciente);
+    if (otro) { $('tError').textContent = `Ese DNI ya es de ${nombreDe(otro)}. Escribe su nombre arriba y elígelo de la lista.`; return false; }
+  }
+  if (abierto.paciente) {
+    t.paciente = abierto.paciente;
+    // Lo que se completa o corrige en el turno queda también en la ficha.
+    agenda.pacientes = agenda.pacientes.map(p => p.id === t.paciente ? { ...p, dni: t.dni || p.dni, tel: t.tel || p.tel, hc: t.hc || p.hc } : p);
+  } else if (t.nombre && $('tAgregar').checked) {
+    const igual = agenda.pacientes.find(p => plano(nombreDe(p)) === plano(t.nombre) && ['dni', 'tel', 'hc'].every(c => !p[c] || !t[c] || p[c] === t[c]));
+    const p = igual ? { ...igual, dni: t.dni || igual.dni, tel: t.tel || igual.tel, hc: t.hc || igual.hc }
+      : { id: crypto.randomUUID(), ...separarNombre(t.nombre), dni: t.dni, tel: t.tel, hc: t.hc };
+    t.paciente = p.id;
+    agenda.pacientes = [...agenda.pacientes.filter(x => x.id !== p.id), p];
+  }
   agenda.turnos = { ...antes };
   delete agenda.turnos[abierto.clave];
   if (!vacio) agenda.turnos[nueva] = t;
-  try { await guardarAgenda(); } catch (e) { agenda.turnos = antes; throw e; }
+  try { await guardarAgenda(); } catch (e) { agenda.turnos = antes; agenda.pacientes = pacientesAntes; throw e; }
   dia = fechaDe(nueva.slice(0, 10));
   return true;
 }
@@ -243,6 +260,70 @@ al('tBorrar', 'click', async () => {
   try { await guardarAgenda(); } catch (e) { agenda.turnos = antes; throw e; }
   $('dTurno').close(); dibujar();
 });
+
+// ---------- pacientes ----------
+const ERROR_DNI = 'El DNI debe tener 8 números. Si tiene 7, agrega un 0 adelante, o déjalo vacío.';
+const nombreDe = p => `${p.nombre} ${p.apellido}`.trim();
+const datosDe = p => [p.dni && `DNI ${p.dni}`, p.tel && `Tel. ${p.tel}`, p.hc && `HC ${p.hc}`].filter(Boolean).join(' · ');
+const plano = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const cifras = s => s.replace(/\D/g, '');
+function separarNombre(s) {
+  if (s.includes(',')) { const [a, ...n] = s.split(','); return { nombre: n.join(' ').trim(), apellido: a.trim() }; }
+  const ps = s.split(/\s+/);
+  return ps.length < 2 ? { nombre: s, apellido: '' } : { nombre: ps.slice(0, -1).join(' '), apellido: ps.at(-1) };
+}
+function buscarPacientes(texto) {
+  const numero = /^[\d\s.+()-]+$/.test(texto) ? cifras(texto) : '';
+  const palabras = plano(texto).split(/[\s,]+/).filter(Boolean);
+  return agenda.pacientes.filter(p => numero
+    ? cifras(p.dni).includes(numero) || cifras(p.tel).includes(numero) || cifras(p.hc) === numero
+    : palabras.every(w => plano(`${nombreDe(p)} ${p.hc}`).includes(w)))
+    .sort((a, b) => plano(`${a.apellido} ${a.nombre}`).localeCompare(plano(`${b.apellido} ${b.nombre}`), 'es'));
+}
+for (const id of ['tDni', 'pDni']) al(id, 'input', () => { $(id).value = cifras($(id).value).slice(0, 8); });
+function dibujarPacientes() {
+  const texto = $('buscar').value.trim(), ps = buscarPacientes(texto);
+  $('listaPacientes').replaceChildren(...(ps.length ? ps.map(p => el('li', {},
+    el('strong', { textContent: [p.apellido, p.nombre].filter(Boolean).join(', ') }), el('p', { textContent: datosDe(p) }),
+    el('div', { className: 'botones' }, el('button', { textContent: 'Editar', onclick: () => abrirPaciente(p.id) }),
+      el('button', { className: 'peligro', textContent: 'Borrar', onclick: () => borrarPaciente(p.id).catch(explicar) }))))
+    : [el('li', { textContent: texto ? 'No se encontró ningún paciente.' : 'Todavía no hay pacientes. Toca Nuevo, o anota un turno y se guarda solo.' })]));
+}
+al('buscar', 'input', dibujarPacientes);
+function abrirPaciente(id) {
+  const p = agenda.pacientes.find(x => x.id === id);
+  pacienteAbierto = id;
+  $('pTitulo').textContent = p ? 'Editar paciente' : 'Nuevo paciente';
+  for (const c of ['Nombre', 'Apellido', 'Dni', 'Tel', 'Hc']) $('p' + c).value = p?.[c.toLowerCase()] || '';
+  $('pError').textContent = ''; $('pBorrar').hidden = !p;
+  $('dPaciente').showModal();
+}
+al('nuevoPaciente', 'click', () => abrirPaciente(null));
+al('formPaciente', 'submit', async e => {
+  e.preventDefault();
+  const p = { id: pacienteAbierto || crypto.randomUUID() };
+  for (const c of ['Nombre', 'Apellido', 'Dni', 'Tel', 'Hc']) p[c.toLowerCase()] = $('p' + c).value.trim();
+  const otro = p.dni && agenda.pacientes.find(x => x.dni === p.dni && x.id !== p.id);
+  const error = !nombreDe(p) ? 'Escribe el nombre o el apellido.' : p.dni && p.dni.length !== 8 ? ERROR_DNI : otro ? `Ese DNI ya es de ${nombreDe(otro)}.` : '';
+  $('pError').textContent = error;
+  if (error) return;
+  const turnos = Object.fromEntries(Object.entries(agenda.turnos).map(([k, t]) =>
+    [k, t.paciente === p.id ? { ...t, nombre: nombreDe(p), dni: p.dni, tel: p.tel, hc: p.hc } : t]));
+  await cambiarPacientes([...agenda.pacientes.filter(x => x.id !== p.id), p], turnos);
+  $('dPaciente').close(); dibujar();
+});
+async function cambiarPacientes(pacientes, turnos) {
+  const antes = [agenda.pacientes, agenda.turnos];
+  agenda.pacientes = pacientes; agenda.turnos = turnos;
+  try { await guardarAgenda(); } catch (e) { [agenda.pacientes, agenda.turnos] = antes; throw e; }
+}
+async function borrarPaciente(id) {
+  if (!confirm(`¿Borrar a ${nombreDe(agenda.pacientes.find(p => p.id === id))} de Pacientes? Sus turnos ya anotados quedan en la agenda.`)) return;
+  await cambiarPacientes(agenda.pacientes.filter(p => p.id !== id),
+    Object.fromEntries(Object.entries(agenda.turnos).map(([k, t]) => [k, t.paciente === id ? { ...t, paciente: null } : t])));
+  $('dPaciente').close(); dibujar();
+}
+al('pBorrar', 'click', () => borrarPaciente(pacienteAbierto));
 
 // ---------- notas (las dos solapas) ----------
 const listaDe = parte => (parte === 'banco' ? banco : agenda).notas;
@@ -401,7 +482,7 @@ async function restaurar(t) {
   if (!c) return;
   clearTimeout(relojRespaldo);
   await B.restaurar(b, c);
-  cerrarBanco(); agenda = await B.abrirAgenda(); $('listaRespaldos').replaceChildren(); $('estadoRespaldo').textContent = '';
+  cerrarBanco(); agenda = await B.abrirAgenda(); agenda.pacientes ??= []; $('listaRespaldos').replaceChildren(); $('estadoRespaldo').textContent = '';
   dia = sumar(new Date(), 0); ir('agenda');
   avisar('Respaldo restaurado');
 }
