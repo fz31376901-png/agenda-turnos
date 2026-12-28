@@ -1,4 +1,4 @@
-import * as B from './boveda.js?v=6';
+import * as B from './boveda.js?v=7';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -22,6 +22,8 @@ const fechaDe = s => { const [a, m, d] = s.split('-').map(Number); return new Da
 function sumar(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
 const horarioDe = d => agenda.horario[d.getDay() % 6 ? 'sem' : 'finde'];
 const conDemora = (h, m) => `${Math.floor((h * 60 + m) / 60)}:${dos(m % 60)}`;
+// Clave de un turno: AAAA-MM-DDTHH. La de un sobreturno lleva minutos y un id: AAAA-MM-DDTHH:MM+id.
+function partes(clave) { return { fecha: clave.slice(0, 10), h: +clave.slice(11, 13), m: +clave.slice(14, 16), sobre: clave.slice(17) }; }
 let relojAviso;
 function avisar(t) { const a = $('aviso'); a.hidePopover(); a.textContent = t; a.showPopover(); clearTimeout(relojAviso); relojAviso = setTimeout(() => a.hidePopover(), 4500); }
 function explicar(e) {
@@ -88,19 +90,22 @@ function dibujarAgenda() {
   dibujarTira(hoy, fecha);
   // Los turnos ya cargados se ven aunque luego se achique el horario.
   const [a, b] = horarioDe(dia), horas = new Set(Array.from({ length: b - a }, (_, i) => a + i));
-  for (const k of Object.keys(agenda.turnos)) if (k.startsWith(fecha)) horas.add(+k.slice(11));
-  $('grilla').replaceChildren(...[...horas].sort((x, y) => x - y).map(h => {
-    const clave = `${fecha}T${dos(h)}`, t = agenda.turnos[clave];
-    const c = el('button', { className: 'celda', type: 'button' }, el('span', { className: 'hora', textContent: h }));
-    c.setAttribute('aria-label', `${DIAS[(dia.getDay() + 6) % 7]} ${dia.getDate()}, ${conDemora(h, t?.demora || 0)}, ${t ? t.nombre || 'sin nombre' : 'libre'}`);
-    if (fecha === hoy && h === ahora.getHours()) c.classList.add('ahora');
+  for (const k of Object.keys(agenda.turnos)) if (k.startsWith(fecha) && !partes(k).sobre) horas.add(+k.slice(11));
+  // En orden de clave, cada sobreturno queda debajo de su hora.
+  const claves = [...[...horas].map(h => `${fecha}T${dos(h)}`), ...Object.keys(agenda.turnos).filter(k => k.startsWith(fecha) && partes(k).sobre)].sort();
+  $('grilla').replaceChildren(...claves.map(clave => {
+    const { h, m, sobre } = partes(clave), t = agenda.turnos[clave];
+    const c = el('button', { className: 'celda', type: 'button' }, el('span', { className: 'hora', textContent: sobre ? conDemora(h, m) : h }));
+    if (sobre) { c.classList.add('sobre'); c.append(el('span', { className: 'st', textContent: 'ST' })); }
+    c.setAttribute('aria-label', `${sobre ? 'sobreturno, ' : ''}${DIAS[(dia.getDay() + 6) % 7]} ${dia.getDate()}, ${conDemora(h, m + (t?.demora || 0))}, ${t ? t.nombre || 'sin nombre' : 'libre'}`);
+    if (!sobre && fecha === hoy && h === ahora.getHours()) c.classList.add('ahora');
     if (t) {
       c.classList.add('ocupada');
       const detalle = [t.hc && `HC ${t.hc}`, t.nota].filter(Boolean).join(' · ');
       const datos = el('span', { className: 'datos' }, el('strong', { textContent: t.nombre || 'Sin nombre' }));
       if (detalle) datos.append(el('small', { textContent: detalle }));
       c.append(datos);
-      if (t.demora) { c.classList.add('tarde'); c.append(el('b', { textContent: `viene ${conDemora(h, t.demora)}` })); }
+      if (t.demora) { c.classList.add('tarde'); c.append(el('b', { textContent: `viene ${conDemora(h, m + t.demora)}` })); }
     }
     c.addEventListener('click', () => abrirTurno(clave));
     return c;
@@ -171,29 +176,42 @@ setInterval(() => {
 function llenarHoras(fecha, elegida) {
   const [a, b] = horarioDe(fechaDe(fecha)), hs = [];
   for (let h = a; h < b; h++) hs.push(h);
-  if (fecha === abierto.clave.slice(0, 10) && !hs.includes(+abierto.clave.slice(11))) hs.push(+abierto.clave.slice(11));
+  const actual = partes(abierto.clave);
+  if (fecha === actual.fecha && !hs.includes(actual.h)) hs.push(actual.h);
   $('tHora').replaceChildren(...hs.sort((x, y) => x - y).map(h => el('option', { value: h, textContent: `${h}:00` })));
   $('tHora').value = hs.includes(elegida) ? elegida : hs[0];
 }
+function horaElegida() {
+  return partes(abierto.clave).sobre ? $('tHoraSobre').value.split(':').map(Number) : [+$('tHora').value, 0];
+}
 function pintarDemora() {
+  const [h, m] = horaElegida();
   $('tDemora').textContent = abierto.demora
-    ? `Demora de ${abierto.demora} min: viene ${conDemora(+$('tHora').value, abierto.demora)}` : 'Sin demora';
+    ? `Demora de ${abierto.demora} min${m >= 0 ? `: viene ${conDemora(h, m + abierto.demora)}` : ''}` : 'Sin demora';
   $('tCero').hidden = !abierto.demora;
   $('tNotas').textContent = abierto.nota ? 'Notas (con texto)' : 'Notas';
 }
 function abrirTurno(clave) {
-  const t = agenda.turnos[clave], fecha = clave.slice(0, 10), h = +clave.slice(11);
+  const t = agenda.turnos[clave], { fecha, h, m, sobre } = partes(clave);
   abierto = { clave, demora: t?.demora || 0, nota: t?.nota || '', paciente: t?.paciente || null };
-  $('tTitulo').textContent = `${fechaDe(fecha).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' })}, ${h}:00`;
+  $('tTitulo').textContent = `${sobre ? 'Sobreturno, ' : ''}${fechaDe(fecha).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' })}, ${conDemora(h, m)}`;
   $('tNombre').value = t?.nombre || ''; $('tTel').value = t?.tel || ''; $('tHc').value = t?.hc || ''; $('tDni').value = t?.dni || '';
   $('tAgregar').checked = !t; $('tSugeridos').replaceChildren(); pintarAgregar();
   $('tFecha').value = fecha; llenarHoras(fecha, h);
-  $('tError').textContent = ''; $('tBorrar').hidden = !t;
+  $('tHora').hidden = !!sobre; $('tHoraSobre').hidden = !sobre; $('tHoraSobre').value = `${dos(h)}:${dos(m)}`;
+  $('tError').textContent = ''; $('tBorrar').hidden = $('tSobre').hidden = !t;
   pintarDemora();
   $('dTurno').showModal();
 }
 al('tFecha', 'change', () => { if ($('tFecha').value) { llenarHoras($('tFecha').value, +$('tHora').value); pintarDemora(); } });
 al('tHora', 'change', pintarDemora);
+al('tHoraSobre', 'input', pintarDemora);
+al('tSobre', 'click', async () => {
+  if (!await guardarTurno()) return; // no perder lo que se haya cambiado en este turno
+  const { fecha, h, m, sobre } = partes(abierto.clave);
+  $('dTurno').close(); dibujar();
+  abrirTurno(`${fecha}T${dos(h)}:${sobre ? dos(m) : 30}+${crypto.randomUUID().slice(0, 8)}`);
+});
 al('tMas', 'click', () => { abierto.demora += 15; pintarDemora(); });
 al('tCero', 'click', () => { abierto.demora = 0; pintarDemora(); });
 al('tNotas', 'click', () => { $('tnTexto').value = abierto.nota; $('dTurnoNota').showModal(); });
@@ -222,10 +240,12 @@ al('tNombre', 'input', () => {
 async function guardarTurno() {
   if ($('dTurnoNota').open) abierto.nota = $('tnTexto').value.trim();
   const t = { nombre: $('tNombre').value.trim(), dni: $('tDni').value, tel: $('tTel').value.trim(), hc: $('tHc').value.trim(), demora: abierto.demora, nota: abierto.nota };
-  const nueva = `${$('tFecha').value || abierto.clave.slice(0, 10)}T${dos($('tHora').value)}`;
+  const { fecha, sobre } = partes(abierto.clave);
+  if (sobre && !$('tHoraSobre').value) { $('tError').textContent = 'Elige la hora del sobreturno.'; return false; }
+  const nueva = `${$('tFecha').value || fecha}T${sobre ? `${$('tHoraSobre').value.slice(0, 5)}+${sobre}` : dos($('tHora').value)}`;
   const vacio = !t.nombre && !t.dni && !t.tel && !t.hc && !t.nota && !t.demora;
   if (t.dni && t.dni.length !== 8) { $('tError').textContent = ERROR_DNI; return false; }
-  if (nueva !== abierto.clave && agenda.turnos[nueva]) { $('tError').textContent = 'Esa hora ya está ocupada. Elige otra.'; return false; }
+  if (nueva !== abierto.clave && agenda.turnos[nueva]) { $('tError').textContent = 'Esa hora ya está ocupada. Elige otra, o abre ese turno y toca "+ Sobreturno".'; return false; }
   const antes = agenda.turnos, pacientesAntes = agenda.pacientes;
   if (t.dni) {
     const otro = agenda.pacientes.find(p => p.dni === t.dni && p.id !== abierto.paciente);
@@ -255,7 +275,7 @@ al('formTurno', 'submit', async e => {
   if (await guardarTurno()) { $('dTurno').close(); dibujar(); }
 });
 al('tBorrar', 'click', async () => {
-  if (!confirm('¿Borrar este turno?')) return;
+  if (!confirm(partes(abierto.clave).sobre ? '¿Borrar este sobreturno?' : '¿Borrar este turno?')) return;
   const antes = agenda.turnos;
   agenda.turnos = { ...antes }; delete agenda.turnos[abierto.clave];
   try { await guardarAgenda(); } catch (e) { agenda.turnos = antes; throw e; }
@@ -403,7 +423,7 @@ al('tHistoria', 'click', async () => {
     if (!$('tNombre').value.trim()) { $('tError').textContent = 'Escribe primero el nombre del paciente.'; return; }
     $('tAgregar').checked = true; // la historia va en la ficha, así que el paciente tiene que existir
     if (!await guardarTurno()) return;
-    $('tBorrar').hidden = false; $('tSugeridos').replaceChildren(); pintarAgregar(); dibujar();
+    $('tBorrar').hidden = $('tSobre').hidden = false; $('tSugeridos').replaceChildren(); pintarAgregar(); dibujar();
     avisar('Turno y paciente guardados');
   }
   abrirHistoria(abierto.paciente);
