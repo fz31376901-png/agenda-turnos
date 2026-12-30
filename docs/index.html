@@ -104,6 +104,14 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 .entrada .peligro{min-height:40px;padding:0 .4rem;border:0;background:none;font-size:.85rem}
 .entrada textarea{display:block;width:100%;min-height:3.6rem;field-sizing:content;resize:none;overflow:hidden;padding:0;border:0;border-radius:0;font-size:1.05rem;line-height:1.8rem;color:var(--tinta);background:repeating-linear-gradient(transparent 0 calc(1.8rem - 1px),var(--linea) calc(1.8rem - 1px) 1.8rem)}
 .entrada #nhTexto{color:#111;margin:.9rem 0;min-height:9rem}
+/* La nota se abre a media pantalla, arriba para que no la tape el teclado; "Más" la agranda. */
+#dNotaHora.corta{height:50dvh;margin-top:4dvh;padding-bottom:.7rem;overflow:hidden}
+#dNotaHora.corta[open]{display:flex;flex-direction:column}
+.corta header{flex:none}
+.corta .entrada{flex:1;min-height:0;overflow:auto;margin:.7rem 0}
+.corta .entrada #nhTexto{margin:0;min-height:100%}
+.corta #nhResto,#dNotaHora:not(.corta) #nhMas{display:none}
+#nhMas{flex:none}
 #nhFotos{display:flex;flex-wrap:wrap;gap:.7rem;margin:.7rem 0}
 #nhFotos:empty{display:none}
 #nhFotos figure{margin:0;width:8.5rem}
@@ -254,6 +262,8 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 <dialog id="dNotaHora" class="cuaderno">
   <header><h2 id="nhTitulo"></h2><span id="nhEstado" role="status"></span><button type="button" data-cerrar class="principal">Listo</button></header>
   <div class="entrada"><textarea id="nhTexto" placeholder="Escribe aquí" aria-label="Texto de la nota"></textarea></div>
+  <button type="button" id="nhMas">Más</button>
+  <div id="nhResto">
   <div id="nhFotos"></div>
   <button type="button" id="nhAgregar">Agregar foto</button>
   <input type="file" id="nhArchivo" accept="image/*" multiple hidden>
@@ -265,6 +275,7 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
   <div class="botones"><button type="button" id="aPoner"></button><button type="button" id="aQuitar" class="peligro">Quitar alarma</button></div>
   <p><small>La alarma funciona con la app abierta en la pantalla. Si está cerrada, no suena: aparece cuando la abres.</small></p>
   <div class="botones pie"><button type="button" id="nhBorrar" class="peligro">Borrar nota</button></div>
+  </div>
 </dialog>
 
 <dialog id="dFoto">
@@ -317,6 +328,6 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 </dialog>
 
 <div id="aviso" role="status" popover="manual"></div>
-<script type="module" src="app.js?v=8"></script>
+<script type="module" src="app.js?v=9"></script>
 </body>
 </html>

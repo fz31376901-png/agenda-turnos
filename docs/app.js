@@ -1,5 +1,5 @@
-import * as B from './boveda.js?v=8';
-import * as F from './fotos.js?v=8';
+import * as B from './boveda.js?v=9';
+import * as F from './fotos.js?v=9';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -344,9 +344,11 @@ function abrirNotaHora(clave) {
   $('nhEstado').textContent = $('aError').textContent = '';
   $('nhTexto').value = deNota().texto;
   pintarAlarma(); pintarFotos().catch(explicar);
+  $('dNotaHora').classList.add('corta');
   $('dNotaHora').showModal();
   crecer($('nhTexto'));
 }
+al('nhMas', 'click', () => { $('dNotaHora').classList.remove('corta'); crecer($('nhTexto')); $('dNotaHora').scrollTop = 0; });
 al('nhTexto', 'input', () => { cambiarNotaHora(horaNota, { texto: $('nhTexto').value }); anotarNotaHora(); crecer($('nhTexto')); $('nhBorrar').hidden = !agenda.notasHora[horaNota]; });
 al('dNotaHora', 'close', async () => {
   const clave = horaNota; horaNota = null;
