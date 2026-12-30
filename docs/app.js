@@ -1,5 +1,5 @@
-import * as B from './boveda.js?v=9';
-import * as F from './fotos.js?v=9';
+import * as B from './boveda.js?v=10';
+import * as F from './fotos.js?v=10';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -325,7 +325,7 @@ function cuandoSuena(cuando, clave) {
   return f === clave.slice(0, 10) ? h : `${f.slice(8)}/${f.slice(5, 7)} ${h}`;
 }
 function botonNota(clave) {
-  const n = agenda.notasHora[clave], b = el('button', { type: 'button', className: 'nh', onclick: () => abrirNotaHora(clave) }, iconoNota(!!n));
+  const n = agenda.notasHora[clave], b = el('button', { type: 'button', className: n ? 'nh llena' : 'nh', onclick: () => abrirNotaHora(clave) }, iconoNota(!!n));
   b.setAttribute('aria-label', `Nota de las ${partes(clave).h}:00${n ? ', con contenido' : ', vacía'}`);
   return b;
 }

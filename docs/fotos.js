@@ -1,6 +1,6 @@
 // Fotos de las notas: cifradas con la llave de la agenda y guardadas en IndexedDB,
 // porque no entran en la bóveda (localStorage admite unos 5 MB).
-import { cifrarFoto, descifrarFoto } from './boveda.js?v=9';
+import { cifrarFoto, descifrarFoto } from './boveda.js?v=10';
 const LADO = 1280;
 let base = null;
 function abrir() {
