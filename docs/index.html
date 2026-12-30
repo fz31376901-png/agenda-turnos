@@ -274,7 +274,7 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
     <select id="aModo" aria-label="Tipo de alarma"><option value="sonido">Con sonido</option><option value="escrita">Solo escrita</option></select></div>
   <p class="error" id="aError"></p>
   <div class="botones"><button type="button" id="aPoner"></button><button type="button" id="aQuitar" class="peligro">Quitar alarma</button></div>
-  <p><small>La alarma funciona con la app abierta en la pantalla. Si está cerrada, no suena: aparece cuando la abres.</small></p>
+  <p><small id="aAviso"></small></p>
   <div class="botones pie"><button type="button" id="nhBorrar" class="peligro">Borrar nota</button></div>
   </div>
 </dialog>
@@ -329,6 +329,6 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 </dialog>
 
 <div id="aviso" role="status" popover="manual"></div>
-<script type="module" src="app.js?v=10"></script>
+<script type="module" src="app.js?v=11"></script>
 </body>
 </html>

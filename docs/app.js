@@ -1,5 +1,5 @@
-import * as B from './boveda.js?v=10';
-import * as F from './fotos.js?v=10';
+import * as B from './boveda.js?v=11';
+import * as F from './fotos.js?v=11';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -35,7 +35,7 @@ function explicar(e) {
 const al = (id, evento, f) => $(id).addEventListener(evento, async e => {
   try { await f(e); } catch (err) { explicar(err); }
 });
-async function guardarAgenda() { await B.guardar('agenda', agenda); programarRespaldo(); }
+async function guardarAgenda() { await B.guardar('agenda', agenda); programarRespaldo(); programarAvisos(); }
 // Guarda solo, medio segundo después de dejar de escribir, y lo informa en `estado`.
 function autoguardado(estado) {
   let reloj = 0;
@@ -59,7 +59,7 @@ async function iniciar() {
   }
   await leerAgenda();
   dia = sumar(new Date(), 0);
-  ir(vista); revisarAlarmas();
+  ir(vista); revisarAlarmas(); programarAvisos();
   navigator.storage?.persist?.();
 }
 document.addEventListener('visibilitychange', async () => {
@@ -408,7 +408,50 @@ al('nhArchivo', 'change', async e => {
   finally { if (horaNota === clave) await pintarFotos(); else dibujar(); }
 });
 
-// La alarma la controla la propia app: con la app cerrada no puede sonar, y aparece al abrirla.
+// Con la app abierta la alarma la controla la propia app. Con la app cerrada avisa el VPS (servidor/avisos.py),
+// que solo recibe las horas; `sw.js` muestra la notificación. Los avisos usan la dirección y el código del respaldo.
+const AVISOS = 'agenda-turnos-avisos'; // lo último que recibió el VPS
+let estadoAviso = '', comprobarRegistro = true, colaAvisos = Promise.resolve();
+function programarAvisos() {
+  colaAvisos = colaAvisos.then(mandarAlarmas).catch(() => 'espera').then(e => { estadoAviso = e; pintarAviso(); });
+  return colaAvisos;
+}
+async function mandarAlarmas() {
+  const alarmas = Object.values(agenda.notasHora).flatMap(n => n.alarma ? [n.alarma] : []);
+  if (!window.caches || !window.PushManager || !window.Notification || !navigator.serviceWorker) return 'no';
+  await (await caches.open('agenda-avisos')).put('alarmas', new Response(JSON.stringify(alarmas)));
+  if (Notification.permission === 'denied') return 'negado';
+  if (!agenda.respaldo) return 'sinRespaldo';
+  const horas = [...new Set(alarmas.map(a => new Date(a.cuando).getTime()))].sort((a, b) => a - b), registro = async () => (await servidor(agenda.respaldo, 'GET', '', undefined, 'avisos')).json();
+  let antes = localStorage.getItem(AVISOS);
+  if (Notification.permission !== 'granted' || !horas.length && !antes) return 'listo';
+  const { pushManager } = await navigator.serviceWorker.ready;
+  if (comprobarRegistro && horas.length && antes) {
+    // El VPS da de baja al celular si su dirección de avisos venció: hay que pedir otra.
+    if (!(await registro()).registrado) { await (await pushManager.getSubscription())?.unsubscribe(); localStorage.removeItem(AVISOS); antes = null; }
+    comprobarRegistro = false;
+  }
+  const s = await pushManager.getSubscription() || await pushManager.subscribe({ userVisibleOnly: true,
+    applicationServerKey: (await registro()).llave });
+  const pedido = JSON.stringify({ destino: s.endpoint, alarmas: horas });
+  if (pedido !== antes) {
+    await servidor(agenda.respaldo, 'PUT', '', pedido, 'avisos');
+    localStorage.setItem(AVISOS, pedido);
+  }
+  return 'listo';
+}
+function pintarAviso() {
+  $('aAviso').textContent = {
+    listo: 'También avisa con la app cerrada: llega una notificación, que se repite cada minuto hasta 10 veces. Tócala y luego toca Apagar alarma.',
+    sinRespaldo: 'Por ahora suena solo con la app abierta. Para que avise también cerrada, conecta el respaldo en Ajustes.',
+    negado: 'Suena solo con la app abierta. Para que avise también cerrada, permite las notificaciones de esta app en los ajustes del celular.',
+    espera: 'El aviso con la app cerrada todavía no se pudo programar. Se intenta de nuevo cuando haya internet.',
+    no: 'En este celular la alarma suena solo con la app abierta.',
+  }[estadoAviso] || '';
+}
+window.addEventListener('online', () => { if (agenda) programarAvisos(); });
+document.addEventListener('visibilitychange', () => { if (agenda && !document.hidden) { comprobarRegistro = true; programarAvisos(); } });
+
 let sonando = null, relojSonido = 0, audio = null;
 function pintarAlarma() {
   const a = deNota().alarma, { fecha, h } = partes(horaNota);
@@ -431,7 +474,7 @@ al('aPoner', 'click', async () => {
   $('aError').textContent = cuando.length !== 16 ? 'Elige el día y la hora de la alarma.' : cuando <= momento(new Date()) ? 'Esa hora ya pasó. Elige otra.' : '';
   if ($('aError').textContent) return;
   await ponerAlarma(horaNota, { cuando, modo: $('aModo').value });
-  if (window.Notification?.permission === 'default') await Notification.requestPermission();
+  if (window.Notification?.permission === 'default') { await Notification.requestPermission(); programarAvisos(); }
 });
 al('aQuitar', 'click', () => ponerAlarma(horaNota, undefined));
 function revisarAlarmas() {
@@ -714,10 +757,10 @@ for (const g of ['sem', 'finde']) for (const i of [0, 1]) al(`h-${g}-${i}`, 'cha
   avisar('Horario actualizado');
 });
 // ---------- respaldo ----------
-async function servidor(cfg, metodo, nombre = '', cuerpo) {
+async function servidor(cfg, metodo, nombre = '', cuerpo, ruta = 'respaldos') {
   let r;
   try {
-    r = await fetch(`${cfg.url.replace(/\/+$/, '')}/api/respaldos${nombre && '/' + encodeURIComponent(nombre)}`,
+    r = await fetch(`${cfg.url.replace(/\/+$/, '')}/api/${ruta}${nombre && '/' + encodeURIComponent(nombre)}`,
       { method: metodo, body: cuerpo, headers: { Authorization: `Bearer ${cfg.token}` }, cache: 'no-store' });
   } catch { throw new Error('No se pudo conectar con el servidor de respaldo'); }
   if (r.status === 401) throw new Error('El código de acceso del respaldo no es correcto');
@@ -770,7 +813,7 @@ async function restaurar(t) {
   await B.restaurar(b, c);
   cerrarBanco(); await leerAgenda();
   if (b.fotos) await F.reponer(b.fotos); $('listaRespaldos').replaceChildren(); $('estadoRespaldo').textContent = '';
-  dia = sumar(new Date(), 0); ir('agenda');
+  dia = sumar(new Date(), 0); ir('agenda'); programarAvisos();
   avisar('Respaldo restaurado');
 }
 al('verRespaldos', 'click', async () => {

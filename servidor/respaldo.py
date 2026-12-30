@@ -11,10 +11,13 @@ import os
 import re
 import secrets
 import sys
+import threading
 from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import avisos
 
 RAIZ = Path(__file__).resolve().parent.parent
 CARPETA = Path(os.environ.get("AGENDA_RESPALDOS", RAIZ / "respaldos"))
@@ -104,6 +107,8 @@ class Pedido(SimpleHTTPRequestHandler):
         if self.path == "/api/respaldos":
             rutas = sorted((r for r in self.carpeta.iterdir() if NOMBRE.fullmatch(r.name)), key=lambda r: r.stat().st_mtime, reverse=True)
             return self.responder(200, [{"nombre": r.name, "bytes": r.stat().st_size, "fecha": int(r.stat().st_mtime * 1000)} for r in rutas])
+        if self.path == "/api/avisos":
+            return self.responder(200, {"llave": avisos.publica(), "registrado": avisos.registrado(self.carpeta.name)})
         if ruta := self.archivo():
             self.responder(200, ruta.read_bytes())
 
@@ -111,10 +116,16 @@ class Pedido(SimpleHTTPRequestHandler):
         if not self.autorizado():
             return
         largo = self.headers.get("Content-Length", "")
-        if self.path != "/api/respaldos" or not largo.isdigit() or int(largo) > MAXIMO:
+        if self.path not in ("/api/respaldos", "/api/avisos") or not largo.isdigit() or int(largo) > MAXIMO:
             self.close_connection = True
             return self.responder(400, {"error": "pedido inválido"})
         cuerpo = self.rfile.read(int(largo))
+        if self.path == "/api/avisos":
+            try:
+                bien = avisos.guardar(self.carpeta.name, json.loads(cuerpo))
+            except ValueError:
+                bien = False
+            return self.responder(200, {"guardado": True}) if bien else self.responder(400, {"error": "aviso inválido"})
         try:
             nombre = f"{datetime.now(ZONA):%Y-%m-%d}_{json.loads(cuerpo)['id']}.json"
         except (ValueError, KeyError, TypeError):
@@ -140,5 +151,6 @@ if __name__ == "__main__":
         print(f"Código creado en {CODIGOS / sys.argv[2]}.txt")
         sys.exit()
     CARPETA.mkdir(mode=0o700, exist_ok=True)
+    threading.Thread(target=avisos.vigilar, daemon=True).start()
     print(f"Agenda en http://127.0.0.1:{PUERTO}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PUERTO), Pedido).serve_forever()
