@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https:; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f3efe9">
@@ -47,14 +47,18 @@ nav button[aria-current]{color:var(--rojo);font-weight:700;box-shadow:inset 0 -3
 #semHoy{min-height:36px;padding:0 .8rem;margin-bottom:.25rem;color:var(--rojo);border-color:var(--rojo);background:none;font-size:.85rem}
 /* Cada hora son dos renglones: la hora y la media. */
 #grilla{flex:1;display:flex;flex-direction:column}
-.celda{flex:1 0 46px;max-height:60px;display:grid;grid-template-columns:2.1rem 1fr auto;grid-template-rows:1fr 1fr;column-gap:.4rem;align-items:center;width:100%;min-height:46px;padding:0;border:0;border-bottom:1px solid var(--linea);border-radius:0;text-align:left;line-height:1.15;background:linear-gradient(var(--linea),var(--linea)) 0 50%/100% 1px no-repeat}
+.franja{position:relative;flex:1 0 46px;max-height:60px;display:flex}
+.celda{display:grid;grid-template-columns:2.1rem 1fr auto;grid-template-rows:1fr 1fr;column-gap:.4rem;align-items:center;width:100%;min-height:46px;padding:0;border:0;border-bottom:1px solid var(--linea);border-radius:0;text-align:left;line-height:1.15;background:linear-gradient(var(--linea),var(--linea)) 0 50%/100% 1px no-repeat}
 .hora{font-size:.8rem;color:var(--suave);font-variant-numeric:tabular-nums}
 .celda.ahora .hora{color:var(--rojo);font-weight:700}
 .celda.ahora .hora::after{content:" ‹"}
-.datos{display:contents}
-.datos strong,.datos small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--tinta)}
-.datos strong{grid-column:2;grid-row:1;font-size:1.02rem;font-weight:600}
-.datos small{grid-column:2/4;grid-row:2;font-size:.82rem}
+.celda strong,.celda small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--tinta)}
+.celda strong{grid-column:2;grid-row:1;font-size:1.02rem;font-weight:600}
+.celda small{grid-column:2/4;grid-row:2;font-size:.82rem}
+.celda .deNota{color:#55514f}
+.nh{position:absolute;left:0;bottom:1px;width:2.3rem;height:calc(50% - 1px);min-height:0;padding:0;border:0;border-radius:0;background:none;color:#151515;display:flex;align-items:center}
+.nh::before{content:"";position:absolute;inset:-5px 0 0}
+.nh svg{width:21px;height:21px;padding:1px;border:1px solid var(--linea);border-radius:4px;background:var(--panel)}
 .celda.sobre{background-color:#dcecea}
 .sobre .hora{font-size:.75rem;color:var(--texto)}
 .st{grid-column:1;grid-row:2;color:var(--marca);font-size:.75rem;font-weight:700}
@@ -91,14 +95,27 @@ dialog::backdrop{background:#0009}
 #tSugeridos small{display:block;color:var(--suave)}
 .casilla{display:flex;align-items:center;gap:.6rem;color:var(--texto);font-size:1rem}
 label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(--marca)}
-#dHistoria{width:min(98vw,40rem);height:94dvh;max-height:94dvh;padding:0 1rem 1rem}
-#dHistoria header{position:sticky;top:0;z-index:1;margin:0 -1rem;padding:0 1rem}
-#dHistoria h2{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#hEstado{color:var(--suave);font-size:.9rem}
+.cuaderno{width:min(98vw,40rem);height:94dvh;max-height:94dvh;padding:0 1rem 1rem}
+.cuaderno header{position:sticky;top:0;z-index:1;margin:0 -1rem;padding:0 1rem}
+.cuaderno h2{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#hEstado,#nhEstado{color:var(--suave);font-size:.9rem}
 .entrada .fila{margin:.9rem 0 0;flex-wrap:nowrap}
 .entrada b{color:var(--rojo);font-size:.95rem;font-variant-numeric:tabular-nums}
 .entrada .peligro{min-height:40px;padding:0 .4rem;border:0;background:none;font-size:.85rem}
 .entrada textarea{display:block;width:100%;min-height:3.6rem;field-sizing:content;resize:none;overflow:hidden;padding:0;border:0;border-radius:0;font-size:1.05rem;line-height:1.8rem;color:var(--tinta);background:repeating-linear-gradient(transparent 0 calc(1.8rem - 1px),var(--linea) calc(1.8rem - 1px) 1.8rem)}
+.entrada #nhTexto{color:#111;margin:.9rem 0;min-height:9rem}
+#nhFotos{display:flex;flex-wrap:wrap;gap:.7rem;margin:.7rem 0}
+#nhFotos:empty{display:none}
+#nhFotos figure{margin:0;width:8.5rem}
+#nhFotos .mini{display:block;width:100%;height:8.5rem;padding:0;overflow:hidden}
+#nhFotos img{display:block;width:100%;height:100%;object-fit:cover}
+#aPoner,#aQuitar{margin-top:.5rem}
+#dFoto{width:98vw;max-width:60rem;padding:.6rem}
+#fotoGrande{display:block;max-width:100%;max-height:78dvh;margin:auto}
+#dAlarma{text-align:center;border:3px solid var(--rojo)}
+#alHora{font-size:3.2rem;line-height:1.1;font-weight:300;color:var(--rojo);margin:.4rem 0}
+#alTexto{white-space:pre-wrap;overflow-wrap:anywhere;font-size:1.05rem;color:#111;max-height:40dvh;overflow:auto}
+#alApagar{width:100%;min-height:60px;font-size:1.15rem}
 .error{color:var(--mal);margin:.4rem 0}.error:empty{display:none}
 #aviso{position:fixed;inset:auto auto 80px 50%;margin:0;border:0;transform:translateX(-50%);z-index:9;width:max-content;max-width:92vw;background:var(--texto);color:var(--fondo);padding:.7rem 1rem;border-radius:8px}
 </style>
@@ -175,6 +192,7 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 
       <h3>Respaldo en archivo</h3>
       <button id="exportar">Descargar copia cifrada</button>
+      <p><small>Esta copia incluye las fotos de las notas. El respaldo en el VPS no las incluye.</small></p>
       <label>Restaurar desde archivo <input type="file" id="archivoAjustes" accept=".json,application/json"></label>
     </div>
   </section>
@@ -228,9 +246,38 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
   </form>
 </dialog>
 
-<dialog id="dHistoria">
+<dialog id="dHistoria" class="cuaderno">
   <header><h2 id="hTitulo"></h2><span id="hEstado" role="status"></span><button type="button" data-cerrar class="principal">Listo</button></header>
   <div id="hLista"></div>
+</dialog>
+
+<dialog id="dNotaHora" class="cuaderno">
+  <header><h2 id="nhTitulo"></h2><span id="nhEstado" role="status"></span><button type="button" data-cerrar class="principal">Listo</button></header>
+  <div class="entrada"><textarea id="nhTexto" placeholder="Escribe aquí" aria-label="Texto de la nota"></textarea></div>
+  <div id="nhFotos"></div>
+  <button type="button" id="nhAgregar">Agregar foto</button>
+  <input type="file" id="nhArchivo" accept="image/*" multiple hidden>
+  <h3>Alarma</h3>
+  <p id="aEstado" role="status"></p>
+  <div class="botones"><input type="date" id="aFecha" aria-label="Día de la alarma"><input type="time" id="aHora" aria-label="Hora de la alarma">
+    <select id="aModo" aria-label="Tipo de alarma"><option value="sonido">Con sonido</option><option value="escrita">Solo escrita</option></select></div>
+  <p class="error" id="aError"></p>
+  <div class="botones"><button type="button" id="aPoner"></button><button type="button" id="aQuitar" class="peligro">Quitar alarma</button></div>
+  <p><small>La alarma funciona con la app abierta en la pantalla. Si está cerrada, no suena: aparece cuando la abres.</small></p>
+  <div class="botones pie"><button type="button" id="nhBorrar" class="peligro">Borrar nota</button></div>
+</dialog>
+
+<dialog id="dFoto">
+  <img id="fotoGrande" alt="Foto de la nota">
+  <div class="botones pie"><button type="button" data-cerrar class="principal">Cerrar</button></div>
+</dialog>
+
+<dialog id="dAlarma">
+  <h2>Alarma</h2>
+  <p id="alHora"></p>
+  <p id="alDe"></p>
+  <p id="alTexto"></p>
+  <button type="button" id="alApagar" data-cerrar class="principal">Apagar alarma</button>
 </dialog>
 
 <dialog id="dNota">
@@ -270,6 +317,6 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 </dialog>
 
 <div id="aviso" role="status" popover="manual"></div>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>

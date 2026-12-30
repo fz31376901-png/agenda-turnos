@@ -60,7 +60,7 @@ export async function restaurar(b, codigo) {
   const cruda = await crudaConCodigo(b, 'agenda', codigo);
   await descifrarJson(await aes(cruda), b.datos.agenda);
   await cola;
-  const { huella, ...resto } = b; // la huella es de cada celular: se activa de nuevo
+  const { huella, fotos, ...resto } = b; // la huella es de cada celular: se activa de nuevo; las fotos van aparte (fotos.js)
   const antes = boveda;
   escribir(resto);
   try { escribirEquipo({ agenda: a64(cruda), codigo: normalizar(codigo) }); } catch (e) { escribir(antes); throw e; }
@@ -100,6 +100,8 @@ async function abrirCon(parte, cruda) {
 }
 export const abrirAgenda = () => abrirCon('agenda', de64(equipo.agenda));
 export const tieneLlave = () => !!equipo;
+export const cifrarFoto = bytes => cifrar(llaves.agenda, bytes);
+export const descifrarFoto = c => descifrar(llaves.agenda, c);
 
 export function guardar(parte, datos) {
   const llave = llaves[parte];

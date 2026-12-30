@@ -1,6 +1,6 @@
 // Red primero, copia local si no hay conexión. Nunca guarda respuestas de /api/.
-const CACHE = 'agenda-turnos-7';
-const ARCHIVOS = ['./', 'app.js?v=7', 'boveda.js?v=7', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png'];
+const CACHE = 'agenda-turnos-8';
+const ARCHIVOS = ['./', 'app.js?v=8', 'boveda.js?v=8', 'fotos.js?v=8', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS.map(a => new Request(a, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
   .then(ks => Promise.all(ks.filter(k => k.startsWith('agenda-turnos-') && k !== CACHE).map(k => caches.delete(k))))
@@ -12,4 +12,10 @@ self.addEventListener('fetch', e => {
     if (r.ok) { const copia = r.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(e.request, copia))); }
     return r;
   }).catch(async () => (await caches.match(e.request, { ignoreSearch: true })) || Response.error()));
+});
+
+// Tocar el aviso de una alarma abre la agenda.
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(cs => cs[0] ? cs[0].focus() : self.clients.openWindow('./')));
 });

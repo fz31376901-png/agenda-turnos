@@ -1,4 +1,5 @@
-import * as B from './boveda.js?v=7';
+import * as B from './boveda.js?v=8';
+import * as F from './fotos.js?v=8';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -35,18 +36,30 @@ const al = (id, evento, f) => $(id).addEventListener(evento, async e => {
   try { await f(e); } catch (err) { explicar(err); }
 });
 async function guardarAgenda() { await B.guardar('agenda', agenda); programarRespaldo(); }
+// Guarda solo, medio segundo después de dejar de escribir, y lo informa en `estado`.
+function autoguardado(estado) {
+  let reloj = 0;
+  const ya = async () => {
+    if (!reloj) return;
+    clearTimeout(reloj); reloj = 0;
+    try { await guardarAgenda(); if (!reloj) $(estado).textContent = 'Guardado'; }
+    catch (e) { $(estado).textContent = 'No se guardó'; explicar(e); }
+  };
+  return { ya, anotar: () => { $(estado).textContent = 'Guardando…'; clearTimeout(reloj); reloj = setTimeout(ya, 500); } };
+}
 async function guardarBanco() { await B.guardar('banco', banco); programarRespaldo(); }
 
 // ---------- inicio ----------
+async function leerAgenda() { agenda = await B.abrirAgenda(); agenda.pacientes ??= []; agenda.notasHora ??= {}; }
 async function iniciar() {
   if (!B.existe()) await B.crear(INICIAL);
   while (!B.tieneLlave()) {
     const c = await pedirCodigo('Este celular perdió la llave de la agenda. Escribe tu código para abrirla.');
     try { if (c) await B.restaurar(B.leerRespaldo(B.texto()), c); } catch (e) { explicar(e); }
   }
-  agenda = await B.abrirAgenda(); agenda.pacientes ??= [];
+  await leerAgenda();
   dia = sumar(new Date(), 0);
-  ir(vista);
+  ir(vista); revisarAlarmas();
   navigator.storage?.persist?.();
 }
 document.addEventListener('visibilitychange', async () => {
@@ -90,7 +103,7 @@ function dibujarAgenda() {
   dibujarTira(hoy, fecha);
   // Los turnos ya cargados se ven aunque luego se achique el horario.
   const [a, b] = horarioDe(dia), horas = new Set(Array.from({ length: b - a }, (_, i) => a + i));
-  for (const k of Object.keys(agenda.turnos)) if (k.startsWith(fecha) && !partes(k).sobre) horas.add(+k.slice(11));
+  for (const k of [...Object.keys(agenda.turnos), ...Object.keys(agenda.notasHora)]) if (k.startsWith(fecha) && !partes(k).sobre) horas.add(+k.slice(11));
   // En orden de clave, cada sobreturno queda debajo de su hora.
   const claves = [...[...horas].map(h => `${fecha}T${dos(h)}`), ...Object.keys(agenda.turnos).filter(k => k.startsWith(fecha) && partes(k).sobre)].sort();
   $('grilla').replaceChildren(...claves.map(clave => {
@@ -99,16 +112,20 @@ function dibujarAgenda() {
     if (sobre) { c.classList.add('sobre'); c.append(el('span', { className: 'st', textContent: 'ST' })); }
     c.setAttribute('aria-label', `${sobre ? 'sobreturno, ' : ''}${DIAS[(dia.getDay() + 6) % 7]} ${dia.getDate()}, ${conDemora(h, m + (t?.demora || 0))}, ${t ? t.nombre || 'sin nombre' : 'libre'}`);
     if (!sobre && fecha === hoy && h === ahora.getHours()) c.classList.add('ahora');
+    const segundo = [], nota = renglonNota(clave);
+    if (nota) segundo.push(el('span', { className: 'deNota', textContent: nota }));
     if (t) {
       c.classList.add('ocupada');
       const detalle = [t.hc && `HC ${t.hc}`, t.nota].filter(Boolean).join(' · ');
-      const datos = el('span', { className: 'datos' }, el('strong', { textContent: t.nombre || 'Sin nombre' }));
-      if (detalle) datos.append(el('small', { textContent: detalle }));
-      c.append(datos);
+      c.append(el('strong', { textContent: t.nombre || 'Sin nombre' }));
+      if (detalle) segundo.push(el('span', { textContent: detalle }));
       if (t.demora) { c.classList.add('tarde'); c.append(el('b', { textContent: `viene ${conDemora(h, m + t.demora)}` })); }
     }
+    if (segundo.length) c.append(el('small', {}, ...segundo.flatMap((x, i) => i ? [' · ', x] : [x])));
     c.addEventListener('click', () => abrirTurno(clave));
-    return c;
+    const franja = el('div', { className: 'franja' }, c);
+    if (!sobre) franja.append(botonNota(clave));
+    return franja;
   }));
   dibujado = hoy + ahora.getHours(); hoyDibujado = hoy;
 }
@@ -282,6 +299,178 @@ al('tBorrar', 'click', async () => {
   $('dTurno').close(); dibujar();
 });
 
+// ---------- nota de cada hora, con fotos y alarma ----------
+// `notasHora`: { "AAAA-MM-DDTHH": { texto, fotos: [id], alarma?: { cuando: "AAAA-MM-DDTHH:MM", modo } } }. Es de la hora, no del turno.
+let horaNota = null, urlsFotos = [];
+const deNota = () => agenda.notasHora[horaNota] || { texto: '', fotos: [] };
+const momento = d => `${iso(d)}T${dos(d.getHours())}:${dos(d.getMinutes())}`;
+const { ya: guardarNotaHora, anotar: anotarNotaHora } = autoguardado('nhEstado');
+function cambiarNotaHora(clave, cambios) {
+  const n = { texto: '', fotos: [], ...agenda.notasHora[clave], ...cambios }, { [clave]: _, ...resto } = agenda.notasHora;
+  agenda.notasHora = n.texto.trim() || n.fotos.length || n.alarma ? { ...resto, [clave]: n } : resto;
+}
+function iconoNota(llena) {
+  const svg = (tipo, atributos, ...hijos) => {
+    const e = document.createElementNS('http://www.w3.org/2000/svg', tipo);
+    for (const [k, v] of Object.entries(atributos)) e.setAttribute(k, v);
+    e.append(...hijos); return e;
+  };
+  return svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' },
+    svg('ellipse', { cx: 8.8, cy: 17.6, rx: 4.2, ry: 3, transform: 'rotate(-20 8.800 17.600)', fill: llena ? 'currentColor' : 'none', stroke: 'currentColor', 'stroke-width': 1.7 }),
+    svg('path', { d: 'M12.8 16.500V3', stroke: 'currentColor', 'stroke-width': 1.7 }),
+    svg('path', { d: 'M12.800 2.500c.4 3.800 6.400 5.400 4.500 12 0-3.800-2-5.300-4.500-6.200z', fill: 'currentColor' }));
+}
+function cuandoSuena(cuando, clave) {
+  const [f, h] = cuando.split('T');
+  return f === clave.slice(0, 10) ? h : `${f.slice(8)}/${f.slice(5, 7)} ${h}`;
+}
+function botonNota(clave) {
+  const n = agenda.notasHora[clave], b = el('button', { type: 'button', className: 'nh', onclick: () => abrirNotaHora(clave) }, iconoNota(!!n));
+  b.setAttribute('aria-label', `Nota de las ${partes(clave).h}:00${n ? ', con contenido' : ', vacía'}`);
+  return b;
+}
+// Lo que se ve de la nota en la hoja, sin abrirla.
+function renglonNota(clave) {
+  const n = agenda.notasHora[clave];
+  if (!n) return '';
+  const linea = n.texto.trim().split('\n')[0] || (n.fotos.length ? 'Foto' : '');
+  return [n.alarma && `⏰ ${cuandoSuena(n.alarma.cuando, clave)}`, linea].filter(Boolean).join(' ');
+}
+function crecer(t) { t.style.height = 'auto'; t.style.height = `${t.scrollHeight}px`; }
+function abrirNotaHora(clave) {
+  horaNota = clave;
+  const { fecha, h } = partes(clave);
+  $('nhTitulo').textContent = `Nota, ${fechaDe(fecha).toLocaleDateString('es', { weekday: 'long', day: 'numeric' })}, ${h}:00`;
+  $('nhEstado').textContent = $('aError').textContent = '';
+  $('nhTexto').value = deNota().texto;
+  pintarAlarma(); pintarFotos().catch(explicar);
+  $('dNotaHora').showModal();
+  crecer($('nhTexto'));
+}
+al('nhTexto', 'input', () => { cambiarNotaHora(horaNota, { texto: $('nhTexto').value }); anotarNotaHora(); crecer($('nhTexto')); $('nhBorrar').hidden = !agenda.notasHora[horaNota]; });
+al('dNotaHora', 'close', async () => {
+  const clave = horaNota; horaNota = null;
+  soltarFotos(); dibujar();
+  await guardarNotaHora();
+  if (clave && !horaNota) $('nhTexto').value = '';
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) guardarNotaHora(); });
+window.addEventListener('pagehide', guardarNotaHora);
+al('nhBorrar', 'click', async () => {
+  if (!confirm('¿Borrar esta nota, con sus fotos y su alarma? No se puede deshacer.')) return;
+  const { fotos } = deNota(), antes = agenda.notasHora;
+  cambiarNotaHora(horaNota, { texto: '', fotos: [], alarma: undefined });
+  try { await guardarAgenda(); } catch (e) { agenda.notasHora = antes; throw e; }
+  $('dNotaHora').close();
+  if (fotos.length) await F.borrar(fotos);
+});
+
+function soltarFotos() { urlsFotos.forEach(URL.revokeObjectURL); urlsFotos = []; $('nhFotos').replaceChildren(); }
+async function pintarFotos() {
+  const clave = horaNota, ids = deNota().fotos;
+  $('nhBorrar').hidden = !agenda.notasHora[clave];
+  const hojas = await Promise.all(ids.map(id => F.leer(id)));
+  if (clave !== horaNota || ids !== deNota().fotos && ids.length) return; // cambió mientras se leían
+  soltarFotos();
+  $('nhFotos').replaceChildren(...ids.map((id, i) => {
+    const url = hojas[i] && URL.createObjectURL(hojas[i]);
+    if (url) urlsFotos.push(url);
+    return el('figure', {}, url
+      ? el('button', { type: 'button', className: 'mini', onclick: () => { $('fotoGrande').src = url; $('dFoto').showModal(); } }, el('img', { src: url, alt: `Foto ${i + 1}` }))
+      : el('p', { textContent: 'Esta foto no está en este celular.' }),
+    el('button', { type: 'button', className: 'peligro', textContent: 'Borrar foto', onclick: () => borrarFoto(id).catch(explicar) }));
+  }));
+}
+async function borrarFoto(id) {
+  if (!confirm('¿Borrar esta foto? No se puede deshacer.')) return;
+  const antes = agenda.notasHora;
+  cambiarNotaHora(horaNota, { fotos: deNota().fotos.filter(x => x !== id) });
+  try { await guardarAgenda(); } catch (e) { agenda.notasHora = antes; throw e; }
+  await F.borrar([id]); await pintarFotos();
+}
+al('dFoto', 'close', () => $('fotoGrande').removeAttribute('src'));
+al('nhAgregar', 'click', () => $('nhArchivo').click());
+al('nhArchivo', 'change', async e => {
+  const clave = horaNota, archivos = [...e.target.files];
+  e.target.value = '';
+  if (!clave) return;
+  $('nhEstado').textContent = 'Guardando…';
+  try {
+    for (const a of archivos) {
+      const id = await F.agregar(a);
+      cambiarNotaHora(clave, { fotos: [...(agenda.notasHora[clave]?.fotos || []), id] });
+      await guardarAgenda();
+    }
+    $('nhEstado').textContent = 'Guardado';
+  } catch (err) { $('nhEstado').textContent = 'No se guardó'; throw err; }
+  finally { if (horaNota === clave) await pintarFotos(); else dibujar(); }
+});
+
+// La alarma la controla la propia app: con la app cerrada no puede sonar, y aparece al abrirla.
+let sonando = null, relojSonido = 0, audio = null;
+function pintarAlarma() {
+  const a = deNota().alarma, { fecha, h } = partes(horaNota);
+  let cuando = a?.cuando || `${fecha}T${dos(h)}:00`;
+  if (!a && cuando <= momento(new Date())) cuando = momento(new Date(Date.now() + 60 * MINUTO));
+  [$('aFecha').value, $('aHora').value] = cuando.split('T');
+  $('aModo').value = a?.modo || 'sonido';
+  $('aPoner').textContent = a ? 'Cambiar alarma' : 'Activar alarma'; $('aQuitar').hidden = !a;
+  $('aEstado').textContent = a ? `Alarma activada: ${cuandoSuena(a.cuando, horaNota)}, ${a.modo === 'sonido' ? 'con sonido' : 'solo escrita'}` : 'Sin alarma';
+  $('nhBorrar').hidden = !agenda.notasHora[horaNota];
+}
+async function ponerAlarma(clave, alarma) {
+  const antes = agenda.notasHora;
+  cambiarNotaHora(clave, { alarma });
+  try { await guardarAgenda(); } catch (e) { agenda.notasHora = antes; throw e; }
+  if (horaNota === clave) pintarAlarma();
+}
+al('aPoner', 'click', async () => {
+  const cuando = `${$('aFecha').value}T${$('aHora').value.slice(0, 5)}`;
+  $('aError').textContent = cuando.length !== 16 ? 'Elige el día y la hora de la alarma.' : cuando <= momento(new Date()) ? 'Esa hora ya pasó. Elige otra.' : '';
+  if ($('aError').textContent) return;
+  await ponerAlarma(horaNota, { cuando, modo: $('aModo').value });
+  if (window.Notification?.permission === 'default') await Notification.requestPermission();
+});
+al('aQuitar', 'click', () => ponerAlarma(horaNota, undefined));
+function revisarAlarmas() {
+  if (!agenda || sonando) return;
+  const ahora = momento(new Date());
+  const [clave, n] = Object.entries(agenda.notasHora).filter(([, x]) => x.alarma?.cuando <= ahora).sort((a, b) => a[1].alarma.cuando.localeCompare(b[1].alarma.cuando))[0] || [];
+  if (!clave) return;
+  sonando = clave;
+  const { fecha, h } = partes(clave), sonora = n.alarma.modo === 'sonido';
+  $('alHora').textContent = cuandoSuena(n.alarma.cuando, iso(new Date()));
+  $('alDe').textContent = `Nota del ${fechaDe(fecha).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' })}, ${h}:00${agenda.turnos[clave]?.nombre ? `, ${agenda.turnos[clave].nombre}` : ''}`;
+  $('alTexto').textContent = n.texto.trim() || (n.fotos.length ? 'La nota tiene solo fotos.' : 'La nota no tiene texto.');
+  $('dAlarma').showModal();
+  if (sonora) { sonar(); relojSonido = setInterval(sonar, 1500); }
+  // En el aviso del teléfono no va el texto de la nota: puede verse con la pantalla bloqueada.
+  if (document.hidden && window.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then(r => sonando === clave &&
+    r.showNotification('Alarma de la agenda', { body: `Nota de las ${h}:00`, tag: 'alarma', icon: 'icono-192.png', requireInteraction: true, silent: !sonora })).catch(() => {});
+}
+function sonar() {
+  audio ??= new AudioContext();
+  audio.resume().catch(() => {});
+  navigator.vibrate?.([300, 150, 300]);
+  if (audio.state !== 'running') return;
+  for (const [i, tono] of [880, 1175, 880].entries()) {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * 0.25;
+    o.frequency.value = tono; g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.23);
+  }
+}
+// El navegador solo permite sonido después de un toque: se prepara con el primero.
+document.addEventListener('pointerup', () => { audio ??= new AudioContext(); relojSonido ? audio.resume() : audio.suspend(); }, { once: true });
+al('dAlarma', 'close', async () => {
+  const clave = sonando;
+  clearInterval(relojSonido); relojSonido = 0; audio?.suspend(); navigator.vibrate?.(0);
+  navigator.serviceWorker?.getRegistration().then(r => r?.getNotifications({ tag: 'alarma' })).then(ns => ns?.forEach(x => x.close())).catch(() => {});
+  try { await ponerAlarma(clave, undefined); } finally { sonando = null; }
+  dibujar(); revisarAlarmas();
+});
+setInterval(revisarAlarmas, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarAlarmas(); });
+
 // ---------- pacientes ----------
 const ERROR_DNI = 'El DNI debe tener 8 números. Si tiene 7, agrega un 0 adelante, o déjalo vacío.';
 const nombreDe = p => `${p.nombre} ${p.apellido}`.trim();
@@ -351,18 +540,9 @@ al('pBorrar', 'click', () => borrarPaciente(pacienteAbierto));
 // ---------- historia clínica ----------
 // Como un cuaderno: cada ficha tiene `historia`: [{ id, fecha, hora, texto }] en orden de escritura.
 // Al final siempre hay un renglón libre; al empezar a escribir toma la fecha y la hora del celular.
-let fichaHistoria = null, relojHistoria = 0;
+let fichaHistoria = null;
 const deHistoria = () => agenda.pacientes.find(p => p.id === fichaHistoria);
-async function guardarHistoria() {
-  if (!relojHistoria) return;
-  clearTimeout(relojHistoria); relojHistoria = 0;
-  try { await guardarAgenda(); if (!relojHistoria) $('hEstado').textContent = 'Guardado'; }
-  catch (e) { $('hEstado').textContent = 'No se guardó'; explicar(e); }
-}
-function anotarCambio() {
-  $('hEstado').textContent = 'Guardando…';
-  clearTimeout(relojHistoria); relojHistoria = setTimeout(guardarHistoria, 500);
-}
+const { ya: guardarHistoria, anotar: anotarCambio } = autoguardado('hEstado');
 function cambiarHistoria(historia) {
   agenda.pacientes = agenda.pacientes.map(p => p.id === fichaHistoria ? { ...p, historia } : p);
   anotarCambio();
@@ -586,7 +766,8 @@ async function restaurar(t) {
   if (!c) return;
   clearTimeout(relojRespaldo);
   await B.restaurar(b, c);
-  cerrarBanco(); agenda = await B.abrirAgenda(); agenda.pacientes ??= []; $('listaRespaldos').replaceChildren(); $('estadoRespaldo').textContent = '';
+  cerrarBanco(); await leerAgenda();
+  if (b.fotos) await F.reponer(b.fotos); $('listaRespaldos').replaceChildren(); $('estadoRespaldo').textContent = '';
   dia = sumar(new Date(), 0); ir('agenda');
   avisar('Respaldo restaurado');
 }
@@ -598,8 +779,9 @@ al('archivoAjustes', 'change', async e => {
   const f = e.target.files[0];
   if (f) try { await restaurar(await f.text()); } finally { e.target.value = ''; }
 });
-al('exportar', 'click', () => {
-  const u = URL.createObjectURL(new Blob([B.texto()], { type: 'application/json' }));
+al('exportar', 'click', async () => {
+  const copia = JSON.stringify({ ...JSON.parse(B.texto()), fotos: await F.todas() });
+  const u = URL.createObjectURL(new Blob([copia], { type: 'application/json' }));
   el('a', { href: u, download: `agenda-${iso(new Date())}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(u), MINUTO);
 });
