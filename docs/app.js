@@ -1,5 +1,5 @@
-import * as B from './boveda.js?v=15';
-import * as F from './fotos.js?v=15';
+import * as B from './boveda.js?v=16';
+import * as F from './fotos.js?v=16';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -739,7 +739,7 @@ function tarjetaPresupuesto(x, movs) {
     ...(sin ? [el('p', { className: 'error', textContent: decirSin(sin) })] : []),
     el('div', { className: 'botones' }, el('button', { type: 'button', textContent: '+ Pago', onclick: () => abrirMov('pago', null, x.id) }),
       el('button', { type: 'button', textContent: '+ Práctica', onclick: () => abrirMov('trabajo', null, x.id) }),
-      el('button', { type: 'button', textContent: 'Editar', onclick: () => abrirMov('presupuesto', x) })));
+      el('button', { type: 'button', textContent: 'Editar', onclick: () => abrirMov('presupuesto', x) }), botonBorrar(x, 'Borrar')));
 }
 const practicaDe = (x, movs) => x.tipo === 'pago' && x.practica && movs.find(y => y.id === x.practica);
 const nombreMov = x => [x.texto.split('\n')[0], x.pieza].filter(Boolean).join(' '); // "Implante 36"
@@ -776,9 +776,9 @@ const botonEditar = (x, texto) => {
 function detalle(x, pagos, movs) {
   const de = movs.find(y => y.id === x.presupuesto), linea = t => el('small', { className: 'deQue', textContent: t });
   return [linea(`${TIPOS[x.tipo].titulo}: ${plata(x[x.moneda], x.moneda)}. ${equivalencia(x)}`), ...(de ? [linea(`Presupuesto: ${de.texto.split('\n')[0]}`)] : []),
-    ...pagos.map(y => el('div', { className: 'fila' }, el('span', {}, `Pago ${diaCorto(y.fecha)}: ${plata(y[y.moneda], y.moneda)}`, linea([y.texto, equivalencia(y)].filter(Boolean).join('. '))), botonEditar(y, 'Editar pago'))),
+    ...pagos.map(y => el('div', { className: 'fila' }, el('span', {}, `Pago ${diaCorto(y.fecha)}: ${plata(y[y.moneda], y.moneda)}`, linea([y.texto, equivalencia(y)].filter(Boolean).join('. '))), el('div', { className: 'botones' }, botonEditar(y, 'Editar pago'), botonBorrar(y, 'Borrar pago')))),
     el('div', { className: 'botones' }, ...(x.tipo === 'trabajo' ? [el('button', { type: 'button', textContent: '+ Pago', onclick: () => abrirMov('pago', null, x.id) })] : []),
-      botonEditar(x, x.tipo === 'trabajo' ? 'Editar práctica' : 'Editar pago'))];
+      botonEditar(x, x.tipo === 'trabajo' ? 'Editar práctica' : 'Editar pago'), botonBorrar(x, x.tipo === 'trabajo' ? 'Borrar práctica' : 'Borrar pago'))];
 }
 async function cambiarCuenta(cambio, cambios = agenda.cambios) {
   const antes = agenda.cambios;
@@ -892,6 +892,11 @@ al('formMov', 'submit', async e => {
     : p && !pago && mov.fotos.length ? 'Hay una foto: escribe también el valor pagado.' : escrito && !(cambio > 0) ? 'Escribe el cambio con números, por ejemplo 1.400.'
     : sinPasar(v) || pago && sinPasar(p) ? 'Escribe el cambio del día para calcular el saldo.' : '';
   if ($('mError').textContent) return;
+  if (!mov.id) {
+    const de = $('mPresupuesto').value, igual = movimientosDe(deCuenta()).some(y => y.tipo === mov.tipo && y.fecha === $('mFecha').value && y[v.m] === v.c
+      && (mov.tipo === 'pago' ? (y.practica || y.presupuesto || '') === de : plano(y.texto) === plano(texto) && (y.pieza || '') === (mov.tipo === 'trabajo' ? $('mPieza').value : '')));
+    if (igual && !confirm('Ya hay uno igual anotado, con la misma fecha y el mismo importe. ¿Anotarlo otra vez?')) return;
+  }
   $('mGuardar').disabled = true;
   const movs = movimientosDe(deCuenta()), viejo = movs.find(x => x.id === mov.id), nuevas = [], ids = [];
   try {
@@ -914,15 +919,21 @@ al('formMov', 'submit', async e => {
   $('dMov').close(); pintarCuenta();
   if (sobran.length) await F.borrar(sobran);
 });
-al('mBorrar', 'click', async () => {
-  const movs = movimientosDe(deCuenta()), x = movs.find(y => y.id === mov.id);
-  if (!confirm(x.tipo === 'presupuesto' ? '¿Borrar este presupuesto? Sus pagos y prácticas quedan en la cuenta. No se puede deshacer.'
-    : x.tipo === 'trabajo' ? `¿Borrar la práctica ${nombreMov(x)}? Sus pagos quedan en la cuenta. El saldo se vuelve a calcular. No se puede deshacer.`
-    : `¿Borrar este pago${x.fotos?.length ? ', con sus fotos' : ''}? El saldo se vuelve a calcular. No se puede deshacer.`)) return;
-  await cambiarCuenta({ movs: movs.filter(y => y !== x).map(y => y.presupuesto === x.id ? { ...y, presupuesto: null } : y.practica === x.id ? { ...y, practica: null } : y) });
+// Borrar una práctica borra la fila entera, con sus pagos: así se quita de una vez lo cargado por error.
+async function borrarMov(x) {
+  const movs = movimientosDe(deCuenta()), pagos = movs.filter(y => y.practica === x.id), fuera = [x, ...pagos], fotos = fuera.flatMap(y => y.fotos || []);
+  const total = plata(x[x.moneda], x.moneda), conFotos = fotos.length ? ' Se borran también las fotos.' : '';
+  if (!confirm((x.tipo === 'presupuesto' ? `¿Borrar el presupuesto de ${total}? Sus pagos y prácticas quedan en la cuenta.`
+    : x.tipo === 'pago' ? `¿Borrar el pago de ${total} del ${diaCorto(x.fecha)}?`
+    : `¿Borrar la práctica ${nombreMov(x)}, de ${total}?${pagos.length ? ` Se ${pagos.length > 1 ? 'borran también sus pagos' : 'borra también su pago'}: ${pagos.map(y => plata(y[y.moneda], y.moneda)).join(' + ')}.` : ''}`)
+    + `${conFotos} No se puede deshacer.`)) return;
+  await cambiarCuenta({ movs: movs.filter(y => !fuera.includes(y)).map(y => y.presupuesto === x.id ? { ...y, presupuesto: null } : y) });
   $('dMov').close(); pintarCuenta();
-  if (x.fotos?.length) await F.borrar(x.fotos);
-});
+  avisar('Borrado');
+  if (fotos.length) await F.borrar(fotos);
+}
+const botonBorrar = (x, texto) => el('button', { type: 'button', className: 'peligro', textContent: texto, onclick: () => borrarMov(x).catch(explicar) });
+al('mBorrar', 'click', () => borrarMov(movimientosDe(deCuenta()).find(y => y.id === mov.id)));
 al('dMov', 'close', () => { for (const f of mov?.fotos || []) if (f.url) URL.revokeObjectURL(f.url); mov = null; $('mFotos').replaceChildren(); });
 
 // ---------- notas (las dos solapas) ----------
