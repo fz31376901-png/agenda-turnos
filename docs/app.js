@@ -1,5 +1,5 @@
-import * as B from './boveda.js?v=17';
-import * as F from './fotos.js?v=17';
+import * as B from './boveda.js?v=18';
+import * as F from './fotos.js?v=18';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -579,7 +579,7 @@ async function cambiarPacientes(pacientes, turnos) {
   try { await guardarAgenda(); } catch (e) { [agenda.pacientes, agenda.turnos] = antes; throw e; }
 }
 async function borrarPaciente(id) {
-  if (!confirm(`¿Borrar a ${nombreDe(agenda.pacientes.find(p => p.id === id))} de Pacientes? Se borran también su historia clínica y su cuenta corriente, con las fotos, y no se puede deshacer. Sus turnos ya anotados quedan en la agenda.`)) return;
+  if (!confirm(`¿Borrar a ${nombreDe(agenda.pacientes.find(p => p.id === id))} de Pacientes? Se borran también su historia clínica, su ficha odontológica y su cuenta corriente, con las fotos, y no se puede deshacer. Sus turnos ya anotados quedan en la agenda.`)) return;
   const fotos = movimientosDe(agenda.pacientes.find(p => p.id === id)).flatMap(x => x.fotos || []);
   await cambiarPacientes(agenda.pacientes.filter(p => p.id !== id),
     Object.fromEntries(Object.entries(agenda.turnos).map(([k, t]) => [k, t.paciente === id ? { ...t, paciente: null } : t])));
@@ -649,6 +649,92 @@ al('dHistoria', 'close', async () => {
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) guardarHistoria(); });
 window.addEventListener('pagehide', guardarHistoria);
+// ---------- ficha odontológica ----------
+// Se abre desde la historia clínica. Cada ficha tiene `odonto`: [{ id, fecha, pieza, cara, texto, pago }], un renglón por entrada.
+// `pago` va en centavos de pesos, con signo, o null. No se suma a la cuenta corriente.
+let fichaOdonto = null;
+const deOdonto = () => agenda.pacientes.find(p => p.id === fichaOdonto);
+const { ya: guardarOdonto, anotar: anotarOdonto } = autoguardado('foEstado');
+function cambiarOdonto(odonto) {
+  agenda.pacientes = agenda.pacientes.map(p => p.id === fichaOdonto ? { ...p, odonto } : p);
+  anotarOdonto();
+}
+const vacioOdonto = x => !x.pieza && !x.cara && !x.texto.trim() && x.pago == null;
+const conMenos = c => c == null ? '' : `${c < 0 ? '−' : ''}${cifra(Math.abs(c))}`;
+function filaOdonto(x) {
+  let guardada = !!x;
+  x ??= { id: crypto.randomUUID(), fecha: iso(new Date()), pieza: '', cara: '', texto: '', pago: null };
+  const campo = (tipo, valor, nombre, mas = {}) => { const e = el(tipo, { value: valor, autocomplete: 'off', ...mas }); e.setAttribute('aria-label', nombre); return e; };
+  const pieza = campo('input', x.pieza, 'Pieza', { inputMode: 'numeric' }), cara = campo('input', x.cara, 'Cara, opcional', { maxLength: 6 });
+  const texto = campo('textarea', x.texto, 'Descripción', { rows: 1 }), pago = campo('input', conMenos(x.pago), 'Pago', { inputMode: 'decimal' });
+  const sello = el('td'), fecha = campo('input', x.fecha, 'Fecha', { type: 'date' }), signo = el('button', { type: 'button' });
+  cara.setAttribute('autocapitalize', 'characters');
+  const pintar = () => {
+    sello.textContent = diaCorto(x.fecha).replace(/\/(\d{4})$/, '\n$1');
+    const menos = /^\s*[-−]/.test(pago.value);
+    pago.classList.toggle('debe', menos);
+    signo.textContent = menos ? 'Pasar a positivo' : 'Pasar a negativo'; signo.hidden = !pago.value.trim();
+  };
+  const anotar = () => {
+    if (guardada) anotarOdonto();
+    else if (!vacioOdonto(x)) { guardada = true; borrar.hidden = false; cambiarOdonto([...(deOdonto().odonto || []), x]); }
+    pintar();
+  };
+  const borrar = el('button', { type: 'button', className: 'peligro', textContent: 'Borrar renglón', hidden: !guardada, onclick: () => {
+    if (!vacioOdonto(x) && !confirm(`¿Borrar el renglón del ${diaCorto(x.fecha)}? No se puede deshacer.`)) return;
+    cambiarOdonto(deOdonto().odonto.filter(y => y.id !== x.id));
+    caja.remove(); renglonLibreOdonto();
+  } });
+  const leerPago = () => {
+    const s = pago.value.trim(), c = centavos(s.replace(/^[-−+]\s*/, '')), mal = s && !(c >= 0);
+    pago.classList.toggle('mal', !!mal);
+    if (!mal) x.pago = s ? (/^[-−]/.test(s) ? -c || 0 : c) : null;
+    anotar();
+    if (mal) $('foEstado').textContent = 'Revisa el pago';
+  };
+  pieza.addEventListener('input', () => { x.pieza = pieza.value = cifras(pieza.value).slice(0, 2); anotar(); });
+  cara.addEventListener('input', () => { x.cara = cara.value.trim(); anotar(); });
+  texto.addEventListener('input', () => { x.texto = texto.value; anotar(); crecer(texto); });
+  pago.addEventListener('input', leerPago);
+  pago.addEventListener('blur', () => { if (!pago.classList.contains('mal')) { pago.value = conMenos(x.pago); pintar(); } });
+  signo.addEventListener('click', () => { pago.value = /^\s*[-−]/.test(pago.value) ? pago.value.replace(/^\s*[-−]\s*/, '') : `−${pago.value.trim().replace(/^\+/, '')}`; leerPago(); });
+  fecha.addEventListener('change', () => { if (fecha.value) { x.fecha = fecha.value; anotar(); } else fecha.value = x.fecha; });
+  const caja = el('tbody', {}, el('tr', {}, sello, el('td', {}, pieza), el('td', {}, cara), el('td', {}, texto), el('td', {}, pago)),
+    el('tr', { className: 'acciones' }, el('td', { colSpan: 5 }, el('div', { className: 'botones' }, fecha, signo, borrar))));
+  // Al tocar un renglón aparecen debajo su fecha y sus botones.
+  caja.addEventListener('focusin', () => {
+    for (const c of $('foTabla').tBodies) c.classList.toggle('activa', c === caja);
+    renglonLibreOdonto();
+  });
+  sello.addEventListener('click', () => texto.focus());
+  caja.libre = () => !guardada; caja.alto = () => crecer(texto);
+  pintar();
+  return caja;
+}
+function renglonLibreOdonto() {
+  if ([...$('foTabla').tBodies].at(-1)?.libre()) return;
+  $('foTabla').append(filaOdonto());
+}
+al('hFicha', 'click', () => {
+  fichaOdonto = fichaHistoria;
+  const p = deOdonto();
+  $('foDe').textContent = nombreDe(p); $('foEstado').textContent = '';
+  for (const c of [...$('foTabla').tBodies]) c.remove();
+  $('foTabla').append(...[...(p.odonto || [])].sort((a, b) => a.fecha.localeCompare(b.fecha)).map(x => filaOdonto(x)));
+  renglonLibreOdonto();
+  $('dOdonto').showModal();
+  for (const c of $('foTabla').tBodies) c.alto();
+  $('dOdonto').scrollTop = $('dOdonto').scrollHeight;
+});
+al('dOdonto', 'close', async () => {
+  const xs = deOdonto()?.odonto || [];
+  if (xs.some(vacioOdonto)) cambiarOdonto(xs.filter(x => !vacioOdonto(x))); // los vacíos no se conservan
+  await guardarOdonto();
+  fichaOdonto = null; for (const c of [...$('foTabla').tBodies]) c.remove();
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) guardarOdonto(); });
+window.addEventListener('pagehide', guardarOdonto);
+
 // Desde un turno: la historia y la cuenta van en la ficha, así que el paciente tiene que existir.
 const conFicha = abrir => async () => {
   if (!abierto.paciente) {
