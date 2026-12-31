@@ -1,5 +1,5 @@
-import * as B from './boveda.js?v=11';
-import * as F from './fotos.js?v=11';
+import * as B from './boveda.js?v=12';
+import * as F from './fotos.js?v=12';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -50,7 +50,7 @@ function autoguardado(estado) {
 async function guardarBanco() { await B.guardar('banco', banco); programarRespaldo(); }
 
 // ---------- inicio ----------
-async function leerAgenda() { agenda = await B.abrirAgenda(); agenda.pacientes ??= []; agenda.notasHora ??= {}; }
+async function leerAgenda() { agenda = await B.abrirAgenda(); agenda.pacientes ??= []; agenda.notasHora ??= {}; agenda.cambios ??= {}; }
 async function iniciar() {
   if (!B.existe()) await B.crear(INICIAL);
   while (!B.tieneLlave()) {
@@ -377,11 +377,14 @@ async function pintarFotos() {
   $('nhFotos').replaceChildren(...ids.map((id, i) => {
     const url = hojas[i] && URL.createObjectURL(hojas[i]);
     if (url) urlsFotos.push(url);
-    return el('figure', {}, url
-      ? el('button', { type: 'button', className: 'mini', onclick: () => { $('fotoGrande').src = url; $('dFoto').showModal(); } }, el('img', { src: url, alt: `Foto ${i + 1}` }))
-      : el('p', { textContent: 'Esta foto no está en este celular.' }),
-    el('button', { type: 'button', className: 'peligro', textContent: 'Borrar foto', onclick: () => borrarFoto(id).catch(explicar) }));
+    return hojaFoto(url, i, () => borrarFoto(id).catch(explicar));
   }));
+}
+function hojaFoto(url, i, borrar) {
+  return el('figure', {}, url
+    ? el('button', { type: 'button', className: 'mini', onclick: () => { $('fotoGrande').src = url; $('dFoto').showModal(); } }, el('img', { src: url, alt: `Foto ${i + 1}` }))
+    : el('p', { textContent: 'Esta foto no está en este celular.' }),
+  el('button', { type: 'button', className: 'peligro', textContent: 'Borrar foto', onclick: borrar }));
 }
 async function borrarFoto(id) {
   if (!confirm('¿Borrar esta foto? No se puede deshacer.')) return;
@@ -539,8 +542,9 @@ for (const id of ['tDni', 'pDni']) al(id, 'input', () => { $(id).value = cifras(
 function dibujarPacientes() {
   const texto = $('buscar').value.trim(), ps = buscarPacientes(texto);
   $('listaPacientes').replaceChildren(...(ps.length ? ps.map(p => el('li', {},
-    el('strong', { textContent: [p.apellido, p.nombre].filter(Boolean).join(', ') }), el('p', { textContent: datosDe(p) }),
+    el('strong', { textContent: [p.apellido, p.nombre].filter(Boolean).join(', ') }), el('p', { textContent: datosDe(p) }), ...renglonSaldo(p),
     el('div', { className: 'botones' }, el('button', { textContent: 'Historia clínica', onclick: () => abrirHistoria(p.id) }),
+      el('button', { textContent: 'Cuenta', onclick: () => abrirCuenta(p.id) }),
       el('button', { textContent: 'Editar', onclick: () => abrirPaciente(p.id) }),
       el('button', { className: 'peligro', textContent: 'Borrar', onclick: () => borrarPaciente(p.id).catch(explicar) }))))
     : [el('li', { textContent: texto ? 'No se encontró ningún paciente.' : 'Todavía no hay pacientes. Toca Nuevo, o anota un turno y se guarda solo.' })]));
@@ -575,10 +579,12 @@ async function cambiarPacientes(pacientes, turnos) {
   try { await guardarAgenda(); } catch (e) { [agenda.pacientes, agenda.turnos] = antes; throw e; }
 }
 async function borrarPaciente(id) {
-  if (!confirm(`¿Borrar a ${nombreDe(agenda.pacientes.find(p => p.id === id))} de Pacientes? Se borra también su historia clínica y no se puede deshacer. Sus turnos ya anotados quedan en la agenda.`)) return;
+  if (!confirm(`¿Borrar a ${nombreDe(agenda.pacientes.find(p => p.id === id))} de Pacientes? Se borran también su historia clínica y su cuenta corriente, con las fotos, y no se puede deshacer. Sus turnos ya anotados quedan en la agenda.`)) return;
+  const fotos = movimientosDe(agenda.pacientes.find(p => p.id === id)).flatMap(x => x.fotos || []);
   await cambiarPacientes(agenda.pacientes.filter(p => p.id !== id),
     Object.fromEntries(Object.entries(agenda.turnos).map(([k, t]) => [k, t.paciente === id ? { ...t, paciente: null } : t])));
   $('dPaciente').close(); dibujar();
+  if (fotos.length) await F.borrar(fotos);
 }
 al('pBorrar', 'click', () => borrarPaciente(pacienteAbierto));
 
@@ -643,16 +649,236 @@ al('dHistoria', 'close', async () => {
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) guardarHistoria(); });
 window.addEventListener('pagehide', guardarHistoria);
-al('tHistoria', 'click', async () => {
+// Desde un turno: la historia y la cuenta van en la ficha, así que el paciente tiene que existir.
+const conFicha = abrir => async () => {
   if (!abierto.paciente) {
     if (!$('tNombre').value.trim()) { $('tError').textContent = 'Escribe primero el nombre del paciente.'; return; }
-    $('tAgregar').checked = true; // la historia va en la ficha, así que el paciente tiene que existir
+    $('tAgregar').checked = true;
     if (!await guardarTurno()) return;
     $('tBorrar').hidden = $('tSobre').hidden = false; $('tSugeridos').replaceChildren(); pintarAgregar(); dibujar();
     avisar('Turno y paciente guardados');
   }
-  abrirHistoria(abierto.paciente);
+  abrir(abierto.paciente);
+};
+al('tHistoria', 'click', conFicha(abrirHistoria));
+al('tCuenta', 'click', conFicha(id => abrirCuenta(id)));
+
+// ---------- cuenta corriente ----------
+// Cada ficha tiene `cuenta`: { moneda, movs: [{ id, tipo, fecha, texto, moneda, pesos, dolares, cambio, presupuesto, fotos }] }.
+// `tipo`: presupuesto (no mueve el saldo), trabajo (resta) o pago (suma). Los importes van en centavos enteros.
+// `moneda` del movimiento es la que se entregó; la otra es su equivalente al `cambio` de ese día, o null si no se anotó.
+// `agenda.cambios`: { "AAAA-MM-DD": pesos por dólar, en centavos }. `agenda.blue`: lo último que mandó el VPS (servidor/dolar.py), con su `dia`.
+const MONEDAS = { pesos: '$', dolares: 'US$' }, OTRA = { pesos: 'dolares', dolares: 'pesos' };
+const TIPOS = {
+  presupuesto: { titulo: 'Presupuesto', texto: 'Trabajo que incluye' },
+  trabajo: { titulo: 'Trabajo realizado', texto: 'Descripción de lo realizado' },
+  pago: { titulo: 'Pago', texto: 'Detalle, opcional' },
+};
+let fichaCuenta = null, mov = null; // mov: movimiento en edición; sus fotos son { id } o { hoja } hasta guardar
+const deCuenta = () => agenda.pacientes.find(p => p.id === fichaCuenta);
+const movimientosDe = p => p?.cuenta?.movs || [];
+const monedaDe = p => p?.cuenta?.moneda || 'pesos';
+const diaCorto = f => f.split('-').reverse().join('/');
+const cifra = c => (c / 100).toLocaleString('es-AR', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
+const plata = (c, m) => `${MONEDAS[m]} ${cifra(c)}`;
+// Lee "1.400", "1400,50" o "1400.50" y devuelve centavos; NaN si no se entiende.
+function centavos(s) {
+  s = s.replace(/[\s$]/g, '');
+  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) s = s.replaceAll('.', '');
+  s = s.replace(',', '.');
+  return /^\d{1,12}(\.\d{1,2})?$/.test(s) ? Math.round(s * 100) : NaN;
+}
+const convertir = (c, desde, cambio) => Math.round(desde === 'pesos' ? c * 100 / cambio : c * cambio / 100); // cambio en centavos
+function cambioPara(fecha) {
+  const dia = Object.keys(agenda.cambios).filter(f => f <= fecha).sort().at(-1);
+  return dia ? { dia, valor: agenda.cambios[dia] } : null;
+}
+// Suma en una moneda, cada movimiento al cambio de su día. `sin`: cuántos no tienen cambio anotado y quedan afuera.
+function sumarMovs(movs, m) {
+  return { total: movs.reduce((s, x) => s + (x[m] ?? 0) * (x.tipo === 'trabajo' ? -1 : 1), 0), sin: movs.filter(x => x[m] == null).length };
+}
+const saldoDe = (p, m = monedaDe(p)) => sumarMovs(movimientosDe(p).filter(x => x.tipo !== 'presupuesto'), m);
+const decirSaldo = (c, m, sin) => !c && sin ? 'Saldo sin calcular' : c < 0 ? `Debe ${plata(-c, m)}` : c ? `A favor ${plata(c, m)}` : 'Saldo en cero';
+const decirSin = n => `Falta sumar ${n === 1 ? 'un movimiento' : `${n} movimientos`} sin cambio anotado. Ábrelo y escribe el cambio de ese día.`;
+function renglonSaldo(p) {
+  if (!movimientosDe(p).some(x => x.tipo !== 'presupuesto')) return [];
+  const { total, sin } = saldoDe(p);
+  return [el('p', { className: total < 0 ? 'saldo debe' : 'saldo', textContent: decirSaldo(total, monedaDe(p), sin) + (sin && total ? ' (incompleto)' : '') })];
+}
+function abrirCuenta(id) {
+  fichaCuenta = id;
+  pintarCuenta();
+  $('dCuenta').showModal();
+  $('dCuenta').scrollTop = 0;
+  if (agenda.respaldo) traerBlue().catch(() => {}); // sin internet se sigue con el último o a mano
+}
+// Lo que se escribió a mano para hoy no se pisa, salvo que se toque el botón (`pisar`).
+async function traerBlue(pisar = false) {
+  if (!agenda.respaldo) throw new Error('Para tomar el dólar blue, conecta primero el respaldo en Ajustes. Mientras tanto, escríbelo a mano.');
+  let b;
+  try { b = await (await servidor(agenda.respaldo, 'GET', '', undefined, 'dolar')).json(); } catch { throw new Error('No se pudo leer el dólar blue. Prueba más tarde o escríbelo a mano.'); }
+  const hoy = iso(new Date()), propio = agenda.cambios[hoy], antes = [agenda.cambios, agenda.blue];
+  if (!pisar && (document.activeElement === $('cuCambio') || propio && !(agenda.blue?.dia === hoy && agenda.blue.promedio === propio))) return;
+  if (propio === b.promedio && agenda.blue?.dia === hoy) return;
+  agenda.cambios = { ...agenda.cambios, [hoy]: b.promedio }; agenda.blue = { ...b, dia: hoy };
+  try { await guardarAgenda(); } catch (e) { [agenda.cambios, agenda.blue] = antes; throw e; }
+  if (fichaCuenta) pintarCuenta();
+  if (mov && !mov.cambioPropio) { ponerCambio(); equivaler(); }
+}
+al('cuBlue', 'click', () => traerBlue(true));
+function pintarCuenta() {
+  const p = deCuenta(), m = monedaDe(p), movs = movimientosDe(p), { total, sin } = saldoDe(p), hoy = iso(new Date()), c = cambioPara(hoy);
+  $('cuTitulo').textContent = `Cuenta de ${nombreDe(p)}`;
+  $('cuSaldo').textContent = decirSaldo(total, m, sin); $('cuSaldo').classList.toggle('debe', total < 0);
+  $('cuOtra').textContent = total && c ? `Hoy equivale a ${plata(Math.abs(convertir(total, m, c.valor)), OTRA[m])}` : '';
+  $('cuSin').textContent = sin ? decirSin(sin) : '';
+  for (const b of document.querySelectorAll('#cuMoneda button')) b.setAttribute('aria-pressed', b.dataset.m === m);
+  $('cuCambio').value = c ? cifra(c.valor) : ''; $('cuCambio').dataset.fecha = hoy;
+  const blue = c && agenda.blue?.dia === c.dia && agenda.blue.promedio === c.valor && agenda.blue;
+  $('cuCambioDe').textContent = !c ? 'Escribe el valor del dólar de hoy.'
+    : (blue ? `Dólar blue del ${diaCorto(c.dia)}, promedio entre compra $ ${cifra(blue.compra)} y venta $ ${cifra(blue.venta)}, de dolarhoy.com.` : `Cambio anotado el ${diaCorto(c.dia)}.`)
+      + (c.dia === hoy ? '' : ' Escribe el de hoy si cambió.');
+  $('cuBlue').hidden = !!blue && c.dia === hoy;
+  const orden = movs.map((x, i) => [x, i]).sort((a, b) => b[0].fecha.localeCompare(a[0].fecha) || b[1] - a[1]).map(([x]) => x);
+  const ps = orden.filter(x => x.tipo === 'presupuesto'), otros = orden.filter(x => x.tipo !== 'presupuesto');
+  $('cuHayPresupuestos').hidden = !ps.length; $('cuHayMovs').hidden = !otros.length;
+  $('cuPresupuestos').replaceChildren(...ps.map(x => tarjetaPresupuesto(x, movs)));
+  $('cuMovs').replaceChildren(...otros.map(x => tarjetaMov(x, movs)));
+}
+const dato = (nombre, valor, clase = '') => el('div', { className: `dato ${clase}` }, el('span', { textContent: nombre }), el('b', { textContent: valor }));
+const equivalencia = x => x[OTRA[x.moneda]] == null ? '' : `Equivale a ${plata(x[OTRA[x.moneda]], OTRA[x.moneda])}, cambio $ ${cifra(x.cambio)}`;
+function tarjetaPresupuesto(x, movs) {
+  const m = x.moneda, suyos = movs.filter(y => y.presupuesto === x.id), pagos = sumarMovs(suyos.filter(y => y.tipo === 'pago'), m), hechos = sumarMovs(suyos.filter(y => y.tipo === 'trabajo'), m);
+  const falta = x[m] - pagos.total, sin = pagos.sin + hechos.sin;
+  return el('li', {}, el('small', { textContent: diaCorto(x.fecha) }), el('p', { textContent: x.texto }),
+    dato('Valor', plata(x[m], m)), el('small', { textContent: equivalencia(x) }),
+    dato('Abonó', plata(pagos.total, m)), dato('Trabajo realizado', plata(-hechos.total || 0, m)),
+    dato(falta < 0 ? 'Pagó de más' : 'Falta pagar', plata(Math.abs(falta), m), falta > 0 ? 'debe' : ''),
+    ...(sin ? [el('p', { className: 'error', textContent: decirSin(sin) })] : []),
+    el('div', { className: 'botones' }, el('button', { type: 'button', textContent: '+ Pago', onclick: () => abrirMov('pago', null, x.id) }),
+      el('button', { type: 'button', textContent: '+ Trabajo', onclick: () => abrirMov('trabajo', null, x.id) }),
+      el('button', { type: 'button', textContent: 'Editar', onclick: () => abrirMov('presupuesto', x) })));
+}
+function tarjetaMov(x, movs) {
+  const de = movs.find(y => y.id === x.presupuesto), n = x.fotos?.length;
+  return el('li', {}, dato(`${diaCorto(x.fecha)} · ${TIPOS[x.tipo].titulo}`, `${x.tipo === 'pago' ? '+' : '−'} ${plata(x[x.moneda], x.moneda)}`, x.tipo === 'pago' ? 'entra' : 'debe'),
+    ...(x.texto ? [el('p', { textContent: x.texto })] : []), el('small', { textContent: equivalencia(x) }),
+    ...(de ? [el('small', { className: 'deQue', textContent: `Presupuesto: ${de.texto.split('\n')[0]}` })] : []),
+    el('div', { className: 'botones' }, el('button', { type: 'button', textContent: n ? `Ver o editar (${n} foto${n > 1 ? 's' : ''})` : 'Editar', onclick: () => abrirMov(x.tipo, x) })));
+}
+async function cambiarCuenta(cambio, cambios = agenda.cambios) {
+  const antes = agenda.cambios;
+  agenda.cambios = cambios;
+  try { await cambiarPacientes(agenda.pacientes.map(p => p.id === fichaCuenta ? { ...p, cuenta: { moneda: 'pesos', movs: [], ...p.cuenta, ...cambio } } : p), agenda.turnos); }
+  catch (e) { agenda.cambios = antes; throw e; }
+}
+$('cuMoneda').addEventListener('click', async e => {
+  if (!e.target.dataset.m) return;
+  try { await cambiarCuenta({ moneda: e.target.dataset.m }); pintarCuenta(); } catch (err) { explicar(err); }
 });
+al('cuCambio', 'change', async () => {
+  const valor = centavos($('cuCambio').value);
+  if (!(valor > 0)) { pintarCuenta(); throw new Error('Escribe el cambio con números, por ejemplo 1.400'); }
+  const antes = agenda.cambios;
+  agenda.cambios = { ...antes, [$('cuCambio').dataset.fecha]: valor };
+  try { await guardarAgenda(); } catch (e) { agenda.cambios = antes; throw e; }
+  pintarCuenta();
+});
+for (const [id, tipo] of [['cuNuevoPresupuesto', 'presupuesto'], ['cuNuevoTrabajo', 'trabajo'], ['cuNuevoPago', 'pago']]) al(id, 'click', () => abrirMov(tipo));
+al('dCuenta', 'close', () => { fichaCuenta = null; dibujar(); });
+
+const CAMPO = { pesos: 'mPesos', dolares: 'mDolares' };
+function abrirMov(tipo, x = null, presupuesto) {
+  const ps = movimientosDe(deCuenta()).filter(y => y.tipo === 'presupuesto');
+  mov = { id: x?.id || null, tipo, moneda: x?.moneda || null, cambioPropio: !!x, fotos: (x?.fotos || []).map(id => ({ id })) };
+  $('mTitulo').textContent = x ? TIPOS[tipo].titulo : { presupuesto: 'Nuevo presupuesto', trabajo: 'Nuevo trabajo realizado', pago: 'Nuevo pago' }[tipo];
+  $('mTextoDe').textContent = TIPOS[tipo].texto; $('mTexto').value = x?.texto || '';
+  $('mFecha').value = x?.fecha || iso(new Date());
+  for (const m in CAMPO) $(CAMPO[m]).value = x?.[m] != null ? cifra(x[m]) : '';
+  $('mCambio').value = x?.cambio ? cifra(x.cambio) : ''; $('mCambioDe').textContent = '';
+  if (!x) ponerCambio();
+  $('mFilaPresupuesto').hidden = tipo === 'presupuesto' || !ps.length;
+  $('mPresupuesto').replaceChildren(el('option', { value: '', textContent: 'Ninguno' }),
+    ...ps.map(y => el('option', { value: y.id, textContent: `${y.texto.split('\n')[0].slice(0, 40)} (${plata(y[y.moneda], y.moneda)})` })));
+  $('mPresupuesto').value = x ? x.presupuesto || '' : presupuesto || (ps.length === 1 ? ps[0].id : '');
+  $('mFilaFotos').hidden = tipo !== 'pago';
+  $('mError').textContent = ''; $('mBorrar').hidden = !x; $('mGuardar').disabled = false;
+  equivaler(); pintarFotosMov().catch(explicar);
+  $('dMov').showModal();
+  $('dMov').scrollTop = 0;
+}
+function ponerCambio() {
+  const fecha = $('mFecha').value, c = fecha && cambioPara(fecha);
+  $('mCambio').value = c ? cifra(c.valor) : '';
+  $('mCambioDe').textContent = c && c.dia !== fecha ? `Es el del ${diaCorto(c.dia)}. Cámbialo si es otro.` : '';
+}
+// La ventana donde se escribió manda; la otra se calcula con el cambio.
+function equivaler() {
+  const m = mov.moneda, cambio = centavos($('mCambio').value), c = m ? centavos($(CAMPO[m]).value) : NaN, vale = c > 0 && cambio > 0;
+  if (m) $(CAMPO[OTRA[m]]).value = vale ? cifra(convertir(c, m, cambio)) : '';
+  $('mResumen').textContent = !(c > 0) ? 'Escribe en pesos o en dólares: la otra ventana se calcula sola.'
+    : `Se anota ${plata(c, m)}${vale ? `, equivalente a ${plata(convertir(c, m, cambio), OTRA[m])}` : ', sin equivalencia porque falta el cambio'}.`;
+}
+for (const m in CAMPO) {
+  al(CAMPO[m], 'input', () => { mov.moneda = m; equivaler(); });
+  al(CAMPO[m], 'blur', () => { const c = centavos($(CAMPO[m]).value); if (c > 0) $(CAMPO[m]).value = cifra(c); });
+}
+al('mCambio', 'input', () => { mov.cambioPropio = true; $('mCambioDe').textContent = ''; equivaler(); });
+al('mFecha', 'change', () => { if (!mov.cambioPropio) { ponerCambio(); equivaler(); } });
+async function pintarFotosMov() {
+  const actual = mov;
+  for (const f of actual.fotos) if (!f.url) { const hoja = f.hoja || await F.leer(f.id); if (mov !== actual) return; if (hoja) f.url = URL.createObjectURL(hoja); }
+  $('mFotos').replaceChildren(...actual.fotos.map((f, i) => hojaFoto(f.url, i, () => {
+    if (!confirm('¿Quitar esta foto? Se borra al guardar.')) return;
+    if (f.url) URL.revokeObjectURL(f.url);
+    actual.fotos = actual.fotos.filter(y => y !== f); pintarFotosMov().catch(explicar);
+  })));
+}
+al('mAgregar', 'click', () => $('mArchivo').click());
+al('mArchivo', 'change', async e => {
+  const actual = mov, archivos = [...e.target.files];
+  e.target.value = '';
+  $('mGuardar').disabled = true;
+  try { for (const a of archivos) actual.fotos.push({ hoja: await F.achicar(a) }); }
+  finally { if (mov === actual) { $('mGuardar').disabled = false; await pintarFotosMov(); } }
+});
+al('formMov', 'submit', async e => {
+  e.preventDefault();
+  if ($('mGuardar').disabled) return;
+  const m = mov.moneda, c = m ? centavos($(CAMPO[m]).value) : NaN, escrito = $('mCambio').value.trim(), cambio = escrito ? centavos(escrito) : null, texto = $('mTexto').value.trim();
+  $('mError').textContent = !$('mFecha').value ? 'Elige la fecha.' : !texto && mov.tipo !== 'pago' ? 'Escribe la descripción del trabajo.'
+    : !(c > 0) ? 'Escribe el importe en pesos o en dólares, solo con números.' : escrito && !(cambio > 0) ? 'Escribe el cambio con números, por ejemplo 1.400.'
+    : !cambio && m !== monedaDe(deCuenta()) ? 'Escribe el cambio del día para calcular el saldo.' : '';
+  if ($('mError').textContent) return;
+  $('mGuardar').disabled = true;
+  const movs = movimientosDe(deCuenta()), viejo = movs.find(x => x.id === mov.id), nuevas = [], ids = [];
+  try {
+    for (const f of mov.fotos) {
+      if (!f.id) { const id = await F.guardar(f.hoja); nuevas.push(id); ids.push(id); } else ids.push(f.id);
+    }
+    const x = { id: mov.id || crypto.randomUUID(), tipo: mov.tipo, fecha: $('mFecha').value, texto, moneda: m, cambio,
+      [m]: c, [OTRA[m]]: cambio ? convertir(c, m, cambio) : null, presupuesto: $('mPresupuesto').value || null, fotos: ids };
+    // El cambio de un movimiento no reemplaza al que ya estaba anotado para ese día.
+    const cambios = cambio && !agenda.cambios[x.fecha] ? { ...agenda.cambios, [x.fecha]: cambio } : agenda.cambios;
+    await cambiarCuenta({ movs: viejo ? movs.map(y => y.id === x.id ? x : y) : [...movs, x] }, cambios);
+  } catch (err) {
+    $('mGuardar').disabled = false;
+    if (nuevas.length) await F.borrar(nuevas).catch(() => {});
+    throw err;
+  }
+  const sobran = (viejo?.fotos || []).filter(id => !ids.includes(id));
+  $('dMov').close(); pintarCuenta();
+  if (sobran.length) await F.borrar(sobran);
+});
+al('mBorrar', 'click', async () => {
+  const movs = movimientosDe(deCuenta()), x = movs.find(y => y.id === mov.id);
+  if (!confirm(x.tipo === 'presupuesto' ? '¿Borrar este presupuesto? Sus pagos y trabajos quedan en la cuenta. No se puede deshacer.'
+    : `¿Borrar este ${x.tipo}${x.fotos?.length ? ', con sus fotos' : ''}? El saldo se vuelve a calcular. No se puede deshacer.`)) return;
+  await cambiarCuenta({ movs: movs.filter(y => y !== x).map(y => y.presupuesto === x.id ? { ...y, presupuesto: null } : y) });
+  $('dMov').close(); pintarCuenta();
+  if (x.fotos?.length) await F.borrar(x.fotos);
+});
+al('dMov', 'close', () => { for (const f of mov?.fotos || []) if (f.url) URL.revokeObjectURL(f.url); mov = null; $('mFotos').replaceChildren(); });
 
 // ---------- notas (las dos solapas) ----------
 const listaDe = parte => (parte === 'banco' ? banco : agenda).notas;

@@ -6,6 +6,7 @@ El código es público; los datos no. Todo se cifra en el celular (AES-256) y es
 
 - `docs/`: la app, sin dependencias ni compilación. Se publica con GitHub Pages (rama `main`, carpeta `/docs`).
 - `servidor/respaldo.py`: guarda, lista y borra las copias cifradas. Solo necesita Python 3.
+- `servidor/dolar.py`: lee el dólar blue de dolarhoy.com para la cuenta corriente de los pacientes.
 - `servidor/avisos.py`: manda el aviso de una alarma con la app cerrada (Web Push). Recibe solo la hora. Necesita `openssl`.
 
 ## Servidor de respaldo

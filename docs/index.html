@@ -113,11 +113,11 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 .corta .entrada #nhTexto{margin:0;min-height:100%}
 .corta #nhResto,#dNotaHora:not(.corta) #nhMas{display:none}
 #nhMas{flex:none}
-#nhFotos{display:flex;flex-wrap:wrap;gap:.7rem;margin:.7rem 0}
-#nhFotos:empty{display:none}
-#nhFotos figure{margin:0;width:8.5rem}
-#nhFotos .mini{display:block;width:100%;height:8.5rem;padding:0;overflow:hidden}
-#nhFotos img{display:block;width:100%;height:100%;object-fit:cover}
+.fotos{display:flex;flex-wrap:wrap;gap:.7rem;margin:.7rem 0}
+.fotos:empty{display:none}
+.fotos figure{margin:0;width:8.5rem}
+.fotos .mini{display:block;width:100%;height:8.5rem;padding:0;overflow:hidden}
+.fotos img{display:block;width:100%;height:100%;object-fit:cover}
 #aPoner,#aQuitar{margin-top:.5rem}
 #dFoto{width:98vw;max-width:60rem;padding:.6rem}
 #fotoGrande{display:block;max-width:100%;max-height:78dvh;margin:auto}
@@ -125,6 +125,29 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 #alHora{font-size:3.2rem;line-height:1.1;font-weight:300;color:var(--rojo);margin:.4rem 0}
 #alTexto{white-space:pre-wrap;overflow-wrap:anywhere;font-size:1.05rem;color:#111;max-height:40dvh;overflow:auto}
 #alApagar{width:100%;min-height:60px;font-size:1.15rem}
+.saldo{font-weight:600;color:var(--marca)}
+.debe,.debe b{color:var(--mal)}.entra b{color:var(--marca)}
+.dato{display:flex;justify-content:space-between;gap:.8rem;margin:.25rem 0}
+.dato b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.deQue{display:block}
+#cuSaldo{margin:.9rem 0 0;font-size:1.9rem;line-height:1.2;font-variant-numeric:tabular-nums}
+#cuOtra{margin:.2rem 0 0;color:var(--suave)}
+#cuMoneda{display:flex}
+#cuMoneda button{border-radius:0}
+#cuMoneda button:first-child{border-radius:8px 0 0 8px}#cuMoneda button:last-child{border-radius:0 8px 8px 0;border-left:0}
+#cuMoneda [aria-pressed=true]{background:var(--marca);border-color:var(--marca);color:var(--sobre);font-weight:600}
+#cuBlue{margin-top:.5rem}
+#cuCambio{width:8rem;text-align:right}
+.tres{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:.5rem;margin:1rem 0 0}
+.tres button{padding:.4rem .2rem;min-height:52px;font-weight:600;color:var(--marca);border-color:var(--marca)}
+.tres button::before{content:"+ "}
+#dCuenta .lista{padding:0;max-width:none}
+#cuCambioDe,#mCambioDe{display:block;color:var(--suave)}
+.montos{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}
+.montos label{margin:.2rem 0}
+.montos input{font-size:1.15rem;text-align:right}
+#mPresupuesto{display:block;width:100%;margin-top:.2rem;color:var(--texto)}
+#mResumen{margin:.3rem 0}
 .error{color:var(--mal);margin:.4rem 0}.error:empty{display:none}
 #aviso{position:fixed;inset:auto auto 80px 50%;margin:0;border:0;transform:translateX(-50%);z-index:9;width:max-content;max-width:92vw;background:var(--texto);color:var(--fondo);padding:.7rem 1rem;border-radius:8px}
 </style>
@@ -201,7 +224,7 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 
       <h3>Respaldo en archivo</h3>
       <button id="exportar">Descargar copia cifrada</button>
-      <p><small>Esta copia incluye las fotos de las notas. El respaldo en el VPS no las incluye.</small></p>
+      <p><small>Esta copia incluye las fotos de las notas y de los pagos. El respaldo en el VPS no las incluye.</small></p>
       <label>Restaurar desde archivo <input type="file" id="archivoAjustes" accept=".json,application/json"></label>
     </div>
   </section>
@@ -220,7 +243,7 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
     <div class="fila"><span id="tDemora"></span>
       <span><button type="button" id="tMas">+15 min</button> <button type="button" id="tCero">Quitar</button></span></div>
     <div class="fila">Día y hora <span><input type="date" id="tFecha" required> <select id="tHora"></select><input type="time" id="tHoraSobre" aria-label="Hora del sobreturno" hidden></span></div>
-    <div class="botones"><button type="button" id="tHistoria">Historia clínica</button><button type="button" id="tNotas">Notas</button><button type="button" id="tSobre">+ Sobreturno</button></div>
+    <div class="botones"><button type="button" id="tHistoria">Historia clínica</button><button type="button" id="tCuenta">Cuenta</button><button type="button" id="tNotas">Notas</button><button type="button" id="tSobre">+ Sobreturno</button></div>
     <p class="error" id="tError"></p>
     <div class="botones pie">
       <button type="button" id="tBorrar" class="peligro">Borrar</button>
@@ -260,12 +283,53 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
   <div id="hLista"></div>
 </dialog>
 
+<dialog id="dCuenta" class="cuaderno">
+  <header><h2 id="cuTitulo"></h2><button type="button" data-cerrar class="principal">Listo</button></header>
+  <p id="cuSaldo" class="saldo" role="status"></p>
+  <p id="cuOtra"></p>
+  <p id="cuSin" class="error"></p>
+  <div class="fila">Saldo en <span id="cuMoneda"><button type="button" data-m="pesos">Pesos</button><button type="button" data-m="dolares">Dólares</button></span></div>
+  <div class="fila"><label for="cuCambio">1 dólar en pesos</label><input id="cuCambio" inputmode="decimal" autocomplete="off"></div>
+  <small id="cuCambioDe" role="status"></small>
+  <button type="button" id="cuBlue">Poner dólar blue de hoy</button>
+  <div class="tres"><button type="button" id="cuNuevoPresupuesto">Presupuesto</button><button type="button" id="cuNuevoPago">Pago</button><button type="button" id="cuNuevoTrabajo">Trabajo</button></div>
+  <div id="cuHayPresupuestos"><h3>Presupuestos</h3><ul id="cuPresupuestos" class="lista"></ul></div>
+  <div id="cuHayMovs"><h3>Pagos y trabajos</h3><ul id="cuMovs" class="lista"></ul></div>
+</dialog>
+
+<dialog id="dMov">
+  <form method="dialog" id="formMov">
+    <h2 id="mTitulo"></h2>
+    <label>Fecha <input type="date" id="mFecha"></label>
+    <label><span id="mTextoDe"></span> <textarea id="mTexto" rows="3" autocomplete="off"></textarea></label>
+    <div class="montos">
+      <label>Pesos $ <input id="mPesos" inputmode="decimal" autocomplete="off"></label>
+      <label>Dólares US$ <input id="mDolares" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <label>Cambio: 1 dólar en pesos <input id="mCambio" inputmode="decimal" autocomplete="off"></label>
+    <small id="mCambioDe"></small>
+    <p id="mResumen" role="status"></p>
+    <label id="mFilaPresupuesto">Corresponde al presupuesto <select id="mPresupuesto"></select></label>
+    <div id="mFilaFotos">
+      <div id="mFotos" class="fotos"></div>
+      <button type="button" id="mAgregar">Agregar foto de los billetes</button>
+      <input type="file" id="mArchivo" accept="image/*" multiple hidden>
+    </div>
+    <p class="error" id="mError"></p>
+    <div class="botones pie">
+      <button type="button" id="mBorrar" class="peligro">Borrar</button>
+      <button type="button" data-cerrar>Cancelar</button>
+      <button class="principal" id="mGuardar">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="dNotaHora" class="cuaderno">
   <header><h2 id="nhTitulo"></h2><span id="nhEstado" role="status"></span><button type="button" data-cerrar class="principal">Listo</button></header>
   <div class="entrada"><textarea id="nhTexto" placeholder="Escribe aquí" aria-label="Texto de la nota"></textarea></div>
   <button type="button" id="nhMas">Más</button>
   <div id="nhResto">
-  <div id="nhFotos"></div>
+  <div id="nhFotos" class="fotos"></div>
   <button type="button" id="nhAgregar">Agregar foto</button>
   <input type="file" id="nhArchivo" accept="image/*" multiple hidden>
   <h3>Alarma</h3>
@@ -280,7 +344,7 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 </dialog>
 
 <dialog id="dFoto">
-  <img id="fotoGrande" alt="Foto de la nota">
+  <img id="fotoGrande" alt="Foto ampliada">
   <div class="botones pie"><button type="button" data-cerrar class="principal">Cerrar</button></div>
 </dialog>
 
@@ -329,6 +393,6 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 </dialog>
 
 <div id="aviso" role="status" popover="manual"></div>
-<script type="module" src="app.js?v=11"></script>
+<script type="module" src="app.js?v=12"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
-// Fotos de las notas: cifradas con la llave de la agenda y guardadas en IndexedDB,
+// Fotos de las notas y de los pagos: cifradas con la llave de la agenda y guardadas en IndexedDB,
 // porque no entran en la bóveda (localStorage admite unos 5 MB).
-import { cifrarFoto, descifrarFoto } from './boveda.js?v=11';
+import { cifrarFoto, descifrarFoto } from './boveda.js?v=12';
 const LADO = 1280;
 let base = null;
 function abrir() {
@@ -17,7 +17,7 @@ async function usar(modo, f) {
   return new Promise((ok, mal) => { t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => mal(t.error || new Error('No se pudo guardar la foto')); });
 }
 // Se achica antes de guardar: una foto de cámara pesa varios MB.
-async function achicar(archivo) {
+export async function achicar(archivo) {
   let imagen;
   try { imagen = await createImageBitmap(archivo); } catch { throw new Error('No se pudo leer esa foto'); }
   const escala = Math.min(1, LADO / Math.max(imagen.width, imagen.height)), lienzo = document.createElement('canvas');
@@ -26,8 +26,9 @@ async function achicar(archivo) {
   imagen.close();
   return new Promise((ok, mal) => lienzo.toBlob(b => b ? ok(b) : mal(new Error('No se pudo leer esa foto')), 'image/jpeg', 0.75));
 }
-export async function agregar(archivo) {
-  const id = crypto.randomUUID(), c = await cifrarFoto(new Uint8Array(await (await achicar(archivo)).arrayBuffer()));
+export const agregar = async archivo => guardar(await achicar(archivo));
+export async function guardar(hoja) {
+  const id = crypto.randomUUID(), c = await cifrarFoto(new Uint8Array(await hoja.arrayBuffer()));
   await usar('readwrite', s => s.put(c, id));
   return id;
 }
