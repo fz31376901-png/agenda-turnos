@@ -1,5 +1,5 @@
-import * as B from './boveda.js?v=19';
-import * as F from './fotos.js?v=19';
+import * as B from './boveda.js?v=20';
+import * as F from './fotos.js?v=20';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -661,6 +661,28 @@ function cambiarOdonto(odonto) {
 }
 const vacioOdonto = x => !x.pieza && !x.cara && !x.texto.trim() && x.pago == null;
 const conMenos = c => c == null ? '' : `${c < 0 ? '−' : ''}${cifra(Math.abs(c))}`;
+// Códigos de prácticas que dictó el usuario. Al escribir uno completo se pone su descripción; si tiene variantes, se elige.
+// Los que terminan en espacio siguen a mano.
+const CODIGOS = [
+  ['01.01', 'Consulta'], ['01.04', ''], ['02.07', 'Composite'],
+  ['03.01', 'Tratamiento de conducto unirradicular'], ['03.02', 'Tratamiento de conducto birradicular'], ['03.03', 'Tratamiento de conducto en tres conductos'], ['03.07', 'Desobturación'],
+  ['04.01.01', 'Incrustación de '], ['04.01.08', 'Perno muñón simple'], ['04.01.09', 'Perno muñón en varios conductos'], ['04.01.12', 'Corona provisoria'], ['04.01.15', 'Corona de porcelana'],
+  ['04.03.01', 'Prótesis completa superior'], ['04.03.01', 'Prótesis completa inferior'], ['04.03.02', 'Prótesis flexible superior'], ['04.03.02', 'Prótesis flexible inferior'],
+  ['04.03.04', 'Prótesis de cromo cobalto superior'], ['04.03.04', 'Prótesis de cromo cobalto inferior'], ['04.04.01', 'Compostura'],
+  ['05.01', 'Cepillado mecánico'], ['06.00', 'Ortodoncia'], ['06.01', 'Consulta de contención'], ['08.01', 'Periodoncia'], ['09.01', 'Radiografía periapical'],
+  ['10.01', 'Extracción simple'], ['10.09', 'Extracción de un diente retenido'],
+].map(([codigo, nombre]) => ({ codigo, texto: `${codigo} ${nombre}` }));
+// "0101" vale igual que "01.01".
+const SIN_CODIGO = 'No nomenclado: '; // todo se escribe a mano; se ofrece siempre al final de la lista
+const codigoCompleto = s => /^\d[\d.]*$/.test(s.trim()) ? CODIGOS.filter(c => cifras(c.codigo) === cifras(s)) : [];
+function sugerencias(escrito, salvo) {
+  const palabras = plano(escrito).split(/\s+/).filter(Boolean);
+  const codigos = CODIGOS.filter(c => palabras.every(w => /^[\d.]+$/.test(w) ? cifras(c.codigo).startsWith(cifras(w)) : plano(c.texto).split(/\s+/).some(p => p.startsWith(w)))
+    && plano(c.texto) !== plano(escrito)).map(c => c.texto);
+  const usadas = descripcionesUsadas(escrito, salvo), todas = palabras.length ? [...codigos, ...usadas] : [...usadas, ...codigos];
+  return [...todas.filter((t, i) => todas.findIndex(u => plano(u) === plano(t)) === i).slice(0, 5),
+    ...(/^\d/.test(escrito.trim()) || plano(escrito).startsWith(plano(SIN_CODIGO)) ? [] : [SIN_CODIGO])];
+}
 // Descripciones ya usadas con cualquier paciente, en las fichas y en las prácticas de las cuentas: primero las más repetidas.
 function descripcionesUsadas(escrito, salvo) {
   const usadas = new Map(), palabras = plano(escrito).split(/\s+/).filter(Boolean);
@@ -677,7 +699,7 @@ function filaOdonto(x) {
   x ??= { id: crypto.randomUUID(), fecha: iso(new Date()), pieza: '', cara: '', texto: '', pago: null };
   const campo = (tipo, valor, nombre, mas = {}) => { const e = el(tipo, { value: valor, autocomplete: 'off', ...mas }); e.setAttribute('aria-label', nombre); return e; };
   const pieza = campo('input', x.pieza, 'Pieza', { inputMode: 'numeric' }), cara = campo('input', x.cara, 'Cara, opcional', { maxLength: 6 });
-  const texto = campo('textarea', x.texto, 'Descripción', { rows: 1 }), pago = campo('input', conMenos(x.pago), 'Pago', { inputMode: 'decimal' });
+  const texto = campo('textarea', x.texto, 'Descripción', { rows: 1, placeholder: 'Código o texto' }), pago = campo('input', conMenos(x.pago), 'Pago', { inputMode: 'decimal' });
   const sello = el('td'), fecha = campo('input', x.fecha, 'Fecha', { type: 'date' }), signo = el('button', { type: 'button' });
   cara.setAttribute('autocapitalize', 'characters');
   const pintar = () => {
@@ -697,9 +719,10 @@ function filaOdonto(x) {
     caja.remove(); renglonLibreOdonto();
   } });
   const sugeridos = el('div', { className: 'sugeridos' });
-  const sugerir = () => sugeridos.replaceChildren(...descripcionesUsadas(texto.value, x.id).map(t => el('button', { type: 'button', textContent: t, onclick: () => {
-    x.texto = texto.value = t; anotar(); crecer(texto);
-    texto.focus(); texto.setSelectionRange(t.length, t.length);
+  const poner = t => { x.texto = texto.value = t; anotar(); crecer(texto); };
+  const sugerir = () => sugeridos.replaceChildren(...sugerencias(texto.value, x.id).map(t => el('button', { type: 'button', textContent: t === SIN_CODIGO ? 'No nomenclado (escribir a mano)' : t, onclick: () => {
+    if (t === SIN_CODIGO) t += texto.value.trim(); // conserva lo que ya se escribió
+    poner(t); texto.focus(); texto.setSelectionRange(t.length, t.length);
     sugeridos.replaceChildren(); // ya eligió
   } })));
   const leerPago = () => {
@@ -711,7 +734,10 @@ function filaOdonto(x) {
   };
   pieza.addEventListener('input', () => { x.pieza = pieza.value = cifras(pieza.value).slice(0, 2); anotar(); });
   cara.addEventListener('input', () => { x.cara = cara.value.trim(); anotar(); });
-  texto.addEventListener('input', () => { x.texto = texto.value; anotar(); crecer(texto); sugerir(); });
+  texto.addEventListener('input', e => {
+    const cs = e.inputType?.startsWith('delete') ? [] : codigoCompleto(texto.value); // al borrar no se vuelve a completar
+    if (cs.length === 1) { poner(cs[0].texto); sugeridos.replaceChildren(); } else { poner(texto.value); sugerir(); }
+  });
   pago.addEventListener('input', leerPago);
   pago.addEventListener('blur', () => { if (!pago.classList.contains('mal')) { pago.value = conMenos(x.pago); pintar(); } });
   signo.addEventListener('click', () => { pago.value = /^\s*[-−]/.test(pago.value) ? pago.value.replace(/^\s*[-−]\s*/, '') : `−${pago.value.trim().replace(/^\+/, '')}`; leerPago(); });
@@ -720,7 +746,9 @@ function filaOdonto(x) {
     el('tr', { className: 'acciones' }, el('td', { colSpan: 5 }, sugeridos, el('div', { className: 'botones' }, fecha, signo, borrar))));
   // Al tocar un renglón aparecen debajo su fecha y sus botones.
   caja.addEventListener('focusin', e => {
-    if (e.target === texto) sugerir(); else if (!sugeridos.contains(e.target)) sugeridos.replaceChildren();
+    if (e.target === texto) sugerir();
+    // Con los botones de abajo no se cierra: se correrían justo al tocarlos.
+    else if (!e.target.closest('.acciones')) sugeridos.replaceChildren();
     for (const c of $('foTabla').tBodies) c.classList.toggle('activa', c === caja);
     renglonLibreOdonto();
   });
