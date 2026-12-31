@@ -1,5 +1,5 @@
-import * as B from './boveda.js?v=12';
-import * as F from './fotos.js?v=12';
+import * as B from './boveda.js?v=13';
+import * as F from './fotos.js?v=13';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -666,7 +666,7 @@ al('tCuenta', 'click', conFicha(id => abrirCuenta(id)));
 // ---------- cuenta corriente ----------
 // Cada ficha tiene `cuenta`: { moneda, movs: [{ id, tipo, fecha, texto, moneda, pesos, dolares, cambio, presupuesto, fotos }] }.
 // `tipo`: presupuesto (no mueve el saldo), trabajo (resta) o pago (suma). Los importes van en centavos enteros.
-// `moneda` del movimiento es la que se entregó; la otra es su equivalente al `cambio` de ese día, o null si no se anotó.
+// `moneda` del movimiento es la que se entregó; la otra es su equivalente al `cambio` de ese día, o null si no se anotó. Con `manual`, ese equivalente lo escribió el usuario.
 // `agenda.cambios`: { "AAAA-MM-DD": pesos por dólar, en centavos }. `agenda.blue`: lo último que mandó el VPS (servidor/dolar.py), con su `dia`.
 const MONEDAS = { pesos: '$', dolares: 'US$' }, OTRA = { pesos: 'dolares', dolares: 'pesos' };
 const TIPOS = {
@@ -746,7 +746,7 @@ function pintarCuenta() {
   $('cuMovs').replaceChildren(...otros.map(x => tarjetaMov(x, movs)));
 }
 const dato = (nombre, valor, clase = '') => el('div', { className: `dato ${clase}` }, el('span', { textContent: nombre }), el('b', { textContent: valor }));
-const equivalencia = x => x[OTRA[x.moneda]] == null ? '' : `Equivale a ${plata(x[OTRA[x.moneda]], OTRA[x.moneda])}, cambio $ ${cifra(x.cambio)}`;
+const equivalencia = x => x[OTRA[x.moneda]] == null ? '' : `Equivale a ${plata(x[OTRA[x.moneda]], OTRA[x.moneda])}, ${x.manual ? 'puesto a mano' : `cambio $ ${cifra(x.cambio)}`}`;
 function tarjetaPresupuesto(x, movs) {
   const m = x.moneda, suyos = movs.filter(y => y.presupuesto === x.id), pagos = sumarMovs(suyos.filter(y => y.tipo === 'pago'), m), hechos = sumarMovs(suyos.filter(y => y.tipo === 'trabajo'), m);
   const falta = x[m] - pagos.total, sin = pagos.sin + hechos.sin;
@@ -790,7 +790,7 @@ al('dCuenta', 'close', () => { fichaCuenta = null; dibujar(); });
 const CAMPO = { pesos: 'mPesos', dolares: 'mDolares' };
 function abrirMov(tipo, x = null, presupuesto) {
   const ps = movimientosDe(deCuenta()).filter(y => y.tipo === 'presupuesto');
-  mov = { id: x?.id || null, tipo, moneda: x?.moneda || null, cambioPropio: !!x, fotos: (x?.fotos || []).map(id => ({ id })) };
+  mov = { id: x?.id || null, tipo, moneda: x?.moneda || null, manual: !!x?.manual, cambioPropio: !!x, fotos: (x?.fotos || []).map(id => ({ id })) };
   $('mTitulo').textContent = x ? TIPOS[tipo].titulo : { presupuesto: 'Nuevo presupuesto', trabajo: 'Nuevo trabajo realizado', pago: 'Nuevo pago' }[tipo];
   $('mTextoDe').textContent = TIPOS[tipo].texto; $('mTexto').value = x?.texto || '';
   $('mFecha').value = x?.fecha || iso(new Date());
@@ -812,18 +812,26 @@ function ponerCambio() {
   $('mCambio').value = c ? cifra(c.valor) : '';
   $('mCambioDe').textContent = c && c.dia !== fecha ? `Es el del ${diaCorto(c.dia)}. Cámbialo si es otro.` : '';
 }
-// La ventana donde se escribió manda; la otra se calcula con el cambio.
+// Lo primero que se escribe es lo que se entregó (`mov.moneda`) y la otra ventana se calcula con el cambio.
+// Si después se corrige la otra, por ejemplo para redondear, queda como se escribió (`mov.manual`).
 function equivaler() {
-  const m = mov.moneda, cambio = centavos($('mCambio').value), c = m ? centavos($(CAMPO[m]).value) : NaN, vale = c > 0 && cambio > 0;
-  if (m) $(CAMPO[OTRA[m]]).value = vale ? cifra(convertir(c, m, cambio)) : '';
-  $('mResumen').textContent = !(c > 0) ? 'Escribe en pesos o en dólares: la otra ventana se calcula sola.'
-    : `Se anota ${plata(c, m)}${vale ? `, equivalente a ${plata(convertir(c, m, cambio), OTRA[m])}` : ', sin equivalencia porque falta el cambio'}.`;
+  const m = mov.moneda, o = OTRA[m], cambio = centavos($('mCambio').value), c = m ? centavos($(CAMPO[m]).value) : NaN;
+  if (m && !mov.manual) $(CAMPO[o]).value = c > 0 && cambio > 0 ? cifra(convertir(c, m, cambio)) : '';
+  const e = m ? centavos($(CAMPO[o]).value) : NaN;
+  $('mResumen').textContent = !(c > 0) ? 'Escribe en pesos o en dólares. La otra ventana se calcula sola y la puedes cambiar.'
+    : `Se anota ${plata(c, m)}${e > 0 ? `, equivalente a ${plata(e, o)}${mov.manual ? ', puesto a mano' : ''}` : ', sin equivalencia'}.`;
 }
 for (const m in CAMPO) {
-  al(CAMPO[m], 'input', () => { mov.moneda = m; equivaler(); });
-  al(CAMPO[m], 'blur', () => { const c = centavos($(CAMPO[m]).value); if (c > 0) $(CAMPO[m]).value = cifra(c); });
+  al(CAMPO[m], 'input', () => {
+    const lleno = $(CAMPO[m]).value.trim();
+    if (mov.moneda && mov.moneda !== m && $(CAMPO[mov.moneda]).value.trim()) mov.manual = !!lleno;
+    else { mov.moneda = lleno ? m : null; mov.manual = false; if (!lleno) $(CAMPO[OTRA[m]]).value = ''; }
+    // Al vaciar la calculada no se rellena enseguida: se está por escribir otro número.
+    if (mov.moneda === m || lleno || !mov.moneda) equivaler();
+  });
+  al(CAMPO[m], 'blur', () => { const c = centavos($(CAMPO[m]).value); if (c > 0) $(CAMPO[m]).value = cifra(c); else if (mov?.moneda && !$(CAMPO[m]).value.trim()) equivaler(); });
 }
-al('mCambio', 'input', () => { mov.cambioPropio = true; $('mCambioDe').textContent = ''; equivaler(); });
+al('mCambio', 'input', () => { mov.cambioPropio = true; mov.manual = false; $('mCambioDe').textContent = ''; equivaler(); });
 al('mFecha', 'change', () => { if (!mov.cambioPropio) { ponerCambio(); equivaler(); } });
 async function pintarFotosMov() {
   const actual = mov;
@@ -845,10 +853,10 @@ al('mArchivo', 'change', async e => {
 al('formMov', 'submit', async e => {
   e.preventDefault();
   if ($('mGuardar').disabled) return;
-  const m = mov.moneda, c = m ? centavos($(CAMPO[m]).value) : NaN, escrito = $('mCambio').value.trim(), cambio = escrito ? centavos(escrito) : null, texto = $('mTexto').value.trim();
+  const m = mov.moneda, c = m ? centavos($(CAMPO[m]).value) : NaN, aMano = mov.manual ? centavos($(CAMPO[OTRA[m]]).value) : null, escrito = $('mCambio').value.trim(), cambio = escrito ? centavos(escrito) : null, texto = $('mTexto').value.trim();
   $('mError').textContent = !$('mFecha').value ? 'Elige la fecha.' : !texto && mov.tipo !== 'pago' ? 'Escribe la descripción del trabajo.'
-    : !(c > 0) ? 'Escribe el importe en pesos o en dólares, solo con números.' : escrito && !(cambio > 0) ? 'Escribe el cambio con números, por ejemplo 1.400.'
-    : !cambio && m !== monedaDe(deCuenta()) ? 'Escribe el cambio del día para calcular el saldo.' : '';
+    : !(c > 0) || mov.manual && !(aMano > 0) ? 'Escribe el importe en pesos o en dólares, solo con números.' : escrito && !(cambio > 0) ? 'Escribe el cambio con números, por ejemplo 1.400.'
+    : !cambio && !aMano && m !== monedaDe(deCuenta()) ? 'Escribe el cambio del día para calcular el saldo.' : '';
   if ($('mError').textContent) return;
   $('mGuardar').disabled = true;
   const movs = movimientosDe(deCuenta()), viejo = movs.find(x => x.id === mov.id), nuevas = [], ids = [];
@@ -857,7 +865,7 @@ al('formMov', 'submit', async e => {
       if (!f.id) { const id = await F.guardar(f.hoja); nuevas.push(id); ids.push(id); } else ids.push(f.id);
     }
     const x = { id: mov.id || crypto.randomUUID(), tipo: mov.tipo, fecha: $('mFecha').value, texto, moneda: m, cambio,
-      [m]: c, [OTRA[m]]: cambio ? convertir(c, m, cambio) : null, presupuesto: $('mPresupuesto').value || null, fotos: ids };
+      [m]: c, [OTRA[m]]: aMano ?? (cambio ? convertir(c, m, cambio) : null), manual: mov.manual, presupuesto: $('mPresupuesto').value || null, fotos: ids };
     // El cambio de un movimiento no reemplaza al que ya estaba anotado para ese día.
     const cambios = cambio && !agenda.cambios[x.fecha] ? { ...agenda.cambios, [x.fecha]: cambio } : agenda.cambios;
     await cambiarCuenta({ movs: viejo ? movs.map(y => y.id === x.id ? x : y) : [...movs, x] }, cambios);
