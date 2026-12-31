@@ -157,6 +157,8 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 #cuTabla .abierta td{background:#dcecea}
 #cuTabla tbody .detalle td{text-align:left;font-size:.82rem;white-space:normal;padding:.6rem}
 #cuTabla .detalle button{font-size:.95rem}
+#cuTabla td:nth-child(3) small{display:block;color:var(--suave);font-size:.72rem}
+#cuTabla .detalle .billetes{width:100%;margin-top:.5rem}
 #cuTabla .detalle .botones{margin-top:.5rem}
 #cuTabla #cuTotal td{font-weight:700;font-size:.8rem;background:#e9e4dc;text-align:right;border-top:2px solid var(--texto)}
 #cuTabla #cuTotal td:nth-child(n){white-space:nowrap;min-width:0}
@@ -315,8 +317,9 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
     <table id="cuTabla"><caption id="cuTablaDe"></caption>
       <thead><tr><th>Fecha</th><th>Pieza</th><th>Práctica</th><th>Acordado</th><th>Pagado</th><th>Resultado</th></tr></thead>
       <tbody id="cuMovs"></tbody><tfoot><tr id="cuTotal"></tr></tfoot></table>
-    <small>Toca una fila para agregar un pago, corregirla o borrarla.</small>
+    <small>Toca una fila para agregar un pago, ver las fotos, corregirla o borrarla.</small>
   </div>
+  <input type="file" id="cuArchivo" accept="image/*" multiple hidden>
   <div id="cuHayPresupuestos"><h3>Presupuestos</h3><ul id="cuPresupuestos" class="lista"></ul></div>
 </dialog>
 
@@ -326,6 +329,7 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
     <label>Fecha <input type="date" id="mFecha"></label>
     <label id="mFilaPieza">Pieza: número del diente, uno o varios (opcional) <input id="mPieza" inputmode="numeric" autocomplete="off"></label>
     <label><span id="mTextoDe"></span> <textarea id="mTexto" rows="3" autocomplete="off"></textarea></label>
+    <label id="mFilaPresupuesto"><span id="mPresupuestoDe"></span> <select id="mPresupuesto"></select></label>
     <p id="mMontoDe"></p>
     <div class="montos">
       <label>Pesos $ <input id="mPesos" inputmode="decimal" autocomplete="off"></label>
@@ -336,15 +340,14 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
       <label>Pesos $ <input id="mPagoPesos" inputmode="decimal" autocomplete="off"></label>
       <label>Dólares US$ <input id="mPagoDolares" inputmode="decimal" autocomplete="off"></label>
     </div></div>
+    <div id="mFilaFotos">
+      <div id="mFotos" class="fotos"></div>
+      <button type="button" id="mAgregar">📷 Agregar foto de billetes</button>
+      <input type="file" id="mArchivo" accept="image/*" multiple hidden>
+    </div>
     <label>Cambio: 1 dólar en pesos <input id="mCambio" inputmode="decimal" autocomplete="off"></label>
     <small id="mCambioDe"></small>
     <p id="mResumen" role="status"></p>
-    <label id="mFilaPresupuesto">Corresponde a <select id="mPresupuesto"></select></label>
-    <div id="mFilaFotos">
-      <div id="mFotos" class="fotos"></div>
-      <button type="button" id="mAgregar">Agregar foto de los billetes</button>
-      <input type="file" id="mArchivo" accept="image/*" multiple hidden>
-    </div>
     <p class="error" id="mError"></p>
     <div class="botones pie">
       <button type="button" id="mBorrar" class="peligro">Borrar</button>
@@ -423,6 +426,6 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 </dialog>
 
 <div id="aviso" role="status" popover="manual"></div>
-<script type="module" src="app.js?v=16"></script>
+<script type="module" src="app.js?v=17"></script>
 </body>
 </html>

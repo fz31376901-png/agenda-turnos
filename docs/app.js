@@ -1,5 +1,5 @@
-import * as B from './boveda.js?v=16';
-import * as F from './fotos.js?v=16';
+import * as B from './boveda.js?v=17';
+import * as F from './fotos.js?v=17';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -746,6 +746,7 @@ const nombreMov = x => [x.texto.split('\n')[0], x.pieza].filter(Boolean).join(' 
 const conSigno = c => `${c < 0 ? '−' : c ? '+' : ''}${cifra(Math.abs(c))}`;
 // Una fila por práctica, con sus pagos sumados; los pagos que no son de una práctica van en su propia fila.
 function pintarTabla(otros, movs, m) {
+  soltarFotosCuenta();
   const total = { trabajo: 0, pago: 0 }, filas = [];
   for (const x of otros) {
     total[x.tipo] += x[m] ?? 0;
@@ -754,10 +755,10 @@ function pintarTabla(otros, movs, m) {
     const pagado = sumarMovs(pagos, m), resultado = pagado.total - (esPractica ? x[m] ?? 0 : 0), sin = pagado.sin || x[m] == null;
     // Sin cambio anotado no se puede pasar a la moneda de la tabla: se muestra el importe original.
     const importe = y => y[m] == null ? plata(y[y.moneda], y.moneda) : cifra(y[m]);
-    const abierta = filaAbierta === x.id, nombre = el('button', { type: 'button', textContent: x.texto || 'Pago' });
+    const abierta = filaAbierta === x.id, nombre = el('button', { type: 'button', textContent: x.texto || 'Pago' }), fotos = pagos.reduce((s, y) => s + (y.fotos?.length || 0), 0);
     nombre.setAttribute('aria-expanded', abierta);
     filas.push(el('tr', { className: abierta ? 'abierta' : '', onclick: () => { filaAbierta = abierta ? null : x.id; pintarCuenta(); } },
-      el('td', { textContent: diaCorto(x.fecha).replace(/\/(\d{4})$/, '\n$1') }), el('td', { textContent: x.pieza || '' }), el('td', {}, nombre),
+      el('td', { textContent: diaCorto(x.fecha).replace(/\/(\d{4})$/, '\n$1') }), el('td', { textContent: x.pieza || '' }), el('td', {}, nombre, ...(fotos ? [el('small', { textContent: `📷 ${fotos} foto${fotos > 1 ? 's' : ''}` })] : []), ...(!esPractica && total.trabajo ? [el('small', { textContent: 'Sin trabajo elegido' })] : [])),
       el('td', { textContent: esPractica ? importe(x) : '' }),
       el('td', { textContent: pagado.sin ? pagos.map(importe).join(' + ') : pagos.length ? cifra(pagado.total) : '0' }),
       el('td', { className: sin ? '' : resultado < 0 ? 'debe' : 'entra' }, el('b', { textContent: sin ? '?' : conSigno(resultado) }))));
@@ -770,20 +771,51 @@ function pintarTabla(otros, movs, m) {
     el('td', { textContent: cifra(total.pago) }), el('td', { className: final < 0 ? 'debe' : 'entra', textContent: conSigno(final) }));
 }
 const botonEditar = (x, texto) => {
-  const n = x.fotos?.length;
-  return el('button', { type: 'button', textContent: n ? `${texto} (${n} foto${n > 1 ? 's' : ''})` : texto, onclick: () => abrirMov(x.tipo, x) });
+  return el('button', { type: 'button', textContent: texto, onclick: () => abrirMov(x.tipo, x) });
 };
 function detalle(x, pagos, movs) {
   const de = movs.find(y => y.id === x.presupuesto), linea = t => el('small', { className: 'deQue', textContent: t });
   return [linea(`${TIPOS[x.tipo].titulo}: ${plata(x[x.moneda], x.moneda)}. ${equivalencia(x)}`), ...(de ? [linea(`Presupuesto: ${de.texto.split('\n')[0]}`)] : []),
-    ...pagos.map(y => el('div', { className: 'fila' }, el('span', {}, `Pago ${diaCorto(y.fecha)}: ${plata(y[y.moneda], y.moneda)}`, linea([y.texto, equivalencia(y)].filter(Boolean).join('. '))), el('div', { className: 'botones' }, botonEditar(y, 'Editar pago'), botonBorrar(y, 'Borrar pago')))),
+    ...pagos.map(y => el('div', { className: 'fila' }, el('span', {}, `Pago ${diaCorto(y.fecha)}: ${plata(y[y.moneda], y.moneda)}`, linea([y.texto, equivalencia(y)].filter(Boolean).join('. '))), el('div', { className: 'botones' }, botonEditar(y, 'Editar pago'), botonBorrar(y, 'Borrar pago')), fotosDe(y))),
     el('div', { className: 'botones' }, ...(x.tipo === 'trabajo' ? [el('button', { type: 'button', textContent: '+ Pago', onclick: () => abrirMov('pago', null, x.id) })] : []),
-      botonEditar(x, x.tipo === 'trabajo' ? 'Editar práctica' : 'Editar pago'), botonBorrar(x, x.tipo === 'trabajo' ? 'Borrar práctica' : 'Borrar pago'))];
+      botonEditar(x, x.tipo === 'trabajo' ? 'Editar práctica' : 'Editar pago'), botonBorrar(x, x.tipo === 'trabajo' ? 'Borrar práctica' : 'Borrar pago')), ...(x.tipo === 'pago' ? [fotosDe(x)] : [])];
 }
-async function cambiarCuenta(cambio, cambios = agenda.cambios) {
+// Fotos de los billetes de un pago, a la vista al tocar su fila; se agregan ahí mismo.
+let urlsCuenta = [], pagoFoto = null;
+function soltarFotosCuenta() { urlsCuenta.forEach(URL.revokeObjectURL); urlsCuenta = []; }
+function fotosDe(x) {
+  const ids = x.fotos || [], hojas = el('div', { className: 'fotos' }), tanda = urlsCuenta;
+  Promise.all(ids.map(id => F.leer(id))).then(bs => {
+    if (tanda !== urlsCuenta) return; // la tabla se volvió a dibujar mientras se leían
+    hojas.replaceChildren(...bs.map((b, i) => {
+      const url = b && URL.createObjectURL(b);
+      if (url) tanda.push(url);
+      return hojaFoto(url, i, () => borrarFotoPago(x.id, ids[i]).catch(explicar));
+    }));
+  }).catch(explicar);
+  return el('div', { className: 'billetes' }, hojas, el('button', { type: 'button', textContent: '📷 Agregar foto de billetes', onclick: () => { pagoFoto = { ficha: fichaCuenta, id: x.id }; $('cuArchivo').click(); } }));
+}
+const conFotos = (ficha, id, cambiar) => cambiarCuenta({ movs: movimientosDe(agenda.pacientes.find(p => p.id === ficha)).map(y => y.id === id ? { ...y, fotos: cambiar(y.fotos || []) } : y) }, agenda.cambios, ficha);
+async function borrarFotoPago(id, foto) {
+  if (!confirm('¿Borrar esta foto? No se puede deshacer.')) return;
+  await conFotos(fichaCuenta, id, fs => fs.filter(f => f !== foto));
+  pintarCuenta(); await F.borrar([foto]);
+}
+al('cuArchivo', 'change', async e => {
+  const { ficha, id } = pagoFoto, archivos = [...e.target.files];
+  e.target.value = '';
+  try {
+    for (const a of archivos) {
+      const foto = await F.agregar(a);
+      try { await conFotos(ficha, id, fs => [...fs, foto]); } catch (err) { await F.borrar([foto]).catch(() => {}); throw err; }
+    }
+    if (archivos.length) avisar('Foto guardada');
+  } finally { if (fichaCuenta === ficha) pintarCuenta(); }
+});
+async function cambiarCuenta(cambio, cambios = agenda.cambios, ficha = fichaCuenta) {
   const antes = agenda.cambios;
   agenda.cambios = cambios;
-  try { await cambiarPacientes(agenda.pacientes.map(p => p.id === fichaCuenta ? { ...p, cuenta: { moneda: 'pesos', movs: [], ...p.cuenta, ...cambio } } : p), agenda.turnos); }
+  try { await cambiarPacientes(agenda.pacientes.map(p => p.id === ficha ? { ...p, cuenta: { moneda: 'pesos', movs: [], ...p.cuenta, ...cambio } } : p), agenda.turnos); }
   catch (e) { agenda.cambios = antes; throw e; }
 }
 $('cuMoneda').addEventListener('click', async e => {
@@ -799,8 +831,9 @@ al('cuCambio', 'change', async () => {
   pintarCuenta();
 });
 for (const [id, tipo] of [['cuNuevoPresupuesto', 'presupuesto'], ['cuNuevoTrabajo', 'trabajo'], ['cuNuevoPago', 'pago']]) al(id, 'click', () => abrirMov(tipo));
-al('dCuenta', 'close', () => { fichaCuenta = null; dibujar(); });
+al('dCuenta', 'close', () => { fichaCuenta = null; soltarFotosCuenta(); dibujar(); });
 
+const SUELTO = 'suelto'; // pago que todavía no es de ningún trabajo
 const CAMPO = { pesos: 'mPesos', dolares: 'mDolares' }, CAMPO_PAGO = { pesos: 'mPagoPesos', dolares: 'mPagoDolares' };
 // `de`: a qué práctica o presupuesto corresponde, para uno nuevo.
 function abrirMov(tipo, x = null, de) {
@@ -816,9 +849,11 @@ function abrirMov(tipo, x = null, de) {
   $('mCambio').value = x?.cambio ? cifra(x.cambio) : ''; $('mCambioDe').textContent = '';
   if (!x) ponerCambio();
   $('mFilaPresupuesto').hidden = tipo === 'presupuesto' || !ps.length && !practicas.length;
-  const opciones = (nombre, ys) => ys.length ? [el('optgroup', { label: nombre }, ...ys.map(y => el('option', { value: y.id, textContent: `${nombreMov(y).slice(0, 40)} (${plata(y[y.moneda], y.moneda)})` })))] : [];
-  const todas = [...practicas, ...ps];
-  $('mPresupuesto').replaceChildren(el('option', { value: '', textContent: 'Ninguno' }), ...opciones('Prácticas', practicas), ...opciones('Presupuestos', ps));
+  const opciones = (nombre, ys) => ys.length ? [el('optgroup', { label: nombre }, ...ys.map(y => el('option', { value: y.id, textContent: `${y.pieza ? `Pieza ${y.pieza}: ` : ''}${y.texto.split('\n')[0].slice(0, 40)} (${plata(y[y.moneda], y.moneda)})` })))] : [];
+  const todas = [...practicas, ...ps], obliga = tipo === 'pago' && practicas.length > 0; // un pago va a un solo trabajo: hay que elegirlo
+  $('mPresupuesto').replaceChildren(el('option', { value: '', textContent: obliga ? 'Elige el trabajo y la pieza' : 'Ninguno' }), ...opciones('Trabajos', practicas), ...opciones('Presupuestos', ps),
+    ...(obliga ? [el('option', { value: SUELTO, textContent: 'Adelanto, todavía sin trabajo' })] : []));
+  $('mPresupuestoDe').textContent = tipo === 'pago' ? 'Trabajo que paga' : 'Corresponde a';
   $('mPresupuesto').value = x ? x.practica || x.presupuesto || '' : de || (todas.length === 1 ? todas[0].id : '');
   $('mFilaFotos').hidden = tipo !== 'pago' && !conPago;
   $('mError').textContent = ''; $('mBorrar').hidden = !x; $('mGuardar').disabled = false;
@@ -880,6 +915,7 @@ al('mArchivo', 'change', async e => {
   try { for (const a of archivos) actual.fotos.push({ hoja: await F.achicar(a) }); }
   finally { if (mov === actual) { $('mGuardar').disabled = false; await pintarFotosMov(); } }
 });
+const trabajoElegido = () => { const de = $('mPresupuesto').value; return de && de !== SUELTO ? de : null; };
 al('formMov', 'submit', async e => {
   e.preventDefault();
   if ($('mGuardar').disabled) return;
@@ -890,10 +926,11 @@ al('formMov', 'submit', async e => {
     : mov.tipo === 'trabajo' && cifras($('mPieza').value).length % 2 ? 'Cada pieza lleva 2 números, por ejemplo 36.'
     : !v.c ? 'Escribe el importe en pesos o en dólares, solo con números.' : pago && !p.c ? 'Revisa el valor pagado: va solo con números. Si no pagó, déjalo vacío.'
     : p && !pago && mov.fotos.length ? 'Hay una foto: escribe también el valor pagado.' : escrito && !(cambio > 0) ? 'Escribe el cambio con números, por ejemplo 1.400.'
+    : !$('mPresupuesto').value && mov.tipo === 'pago' && movimientosDe(deCuenta()).some(y => y.tipo === 'trabajo') ? 'Elige qué trabajo paga.'
     : sinPasar(v) || pago && sinPasar(p) ? 'Escribe el cambio del día para calcular el saldo.' : '';
   if ($('mError').textContent) return;
   if (!mov.id) {
-    const de = $('mPresupuesto').value, igual = movimientosDe(deCuenta()).some(y => y.tipo === mov.tipo && y.fecha === $('mFecha').value && y[v.m] === v.c
+    const de = trabajoElegido() || '', igual = movimientosDe(deCuenta()).some(y => y.tipo === mov.tipo && y.fecha === $('mFecha').value && y[v.m] === v.c
       && (mov.tipo === 'pago' ? (y.practica || y.presupuesto || '') === de : plano(y.texto) === plano(texto) && (y.pieza || '') === (mov.tipo === 'trabajo' ? $('mPieza').value : '')));
     if (igual && !confirm('Ya hay uno igual anotado, con la misma fecha y el mismo importe. ¿Anotarlo otra vez?')) return;
   }
@@ -903,7 +940,7 @@ al('formMov', 'submit', async e => {
     for (const f of mov.fotos) {
       if (!f.id) { const id = await F.guardar(f.hoja); nuevas.push(id); ids.push(id); } else ids.push(f.id);
     }
-    const de = $('mPresupuesto').value || null, dePractica = mov.tipo === 'pago' && movs.some(y => y.id === de && y.tipo === 'trabajo');
+    const de = trabajoElegido(), dePractica = mov.tipo === 'pago' && movs.some(y => y.id === de && y.tipo === 'trabajo');
     const x = { id: mov.id || crypto.randomUUID(), tipo: mov.tipo, fecha: $('mFecha').value, texto, cambio, ...valores(v), ...(mov.tipo === 'trabajo' ? { pieza: $('mPieza').value } : {}),
       presupuesto: dePractica ? null : de, ...(dePractica ? { practica: de } : {}), fotos: p ? [] : ids };
     const suPago = pago ? [{ id: crypto.randomUUID(), tipo: 'pago', fecha: x.fecha, texto: '', cambio, ...valores(p), presupuesto: null, practica: x.id, fotos: ids }] : [];
