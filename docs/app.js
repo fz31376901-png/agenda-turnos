@@ -1,5 +1,5 @@
-import * as B from './boveda.js?v=13';
-import * as F from './fotos.js?v=13';
+import * as B from './boveda.js?v=14';
+import * as F from './fotos.js?v=14';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -664,17 +664,17 @@ al('tHistoria', 'click', conFicha(abrirHistoria));
 al('tCuenta', 'click', conFicha(id => abrirCuenta(id)));
 
 // ---------- cuenta corriente ----------
-// Cada ficha tiene `cuenta`: { moneda, movs: [{ id, tipo, fecha, texto, moneda, pesos, dolares, cambio, presupuesto, fotos }] }.
-// `tipo`: presupuesto (no mueve el saldo), trabajo (resta) o pago (suma). Los importes van en centavos enteros.
+// Cada ficha tiene `cuenta`: { moneda, movs: [{ id, tipo, fecha, texto, moneda, pesos, dolares, cambio, presupuesto, practica, pieza, fotos }] }.
+// `tipo`: presupuesto (no mueve el saldo), trabajo (una práctica: resta) o pago (suma). `pieza`, solo en las prácticas: números de diente de 2 cifras, como texto ("36, 25"). Un pago puede ser de una práctica (`practica`) o de un presupuesto. Los importes van en centavos enteros.
 // `moneda` del movimiento es la que se entregó; la otra es su equivalente al `cambio` de ese día, o null si no se anotó. Con `manual`, ese equivalente lo escribió el usuario.
 // `agenda.cambios`: { "AAAA-MM-DD": pesos por dólar, en centavos }. `agenda.blue`: lo último que mandó el VPS (servidor/dolar.py), con su `dia`.
 const MONEDAS = { pesos: '$', dolares: 'US$' }, OTRA = { pesos: 'dolares', dolares: 'pesos' };
 const TIPOS = {
   presupuesto: { titulo: 'Presupuesto', texto: 'Trabajo que incluye' },
-  trabajo: { titulo: 'Trabajo realizado', texto: 'Descripción de lo realizado' },
+  trabajo: { titulo: 'Práctica', texto: 'Descripción de la práctica' },
   pago: { titulo: 'Pago', texto: 'Detalle, opcional' },
 };
-let fichaCuenta = null, mov = null; // mov: movimiento en edición; sus fotos son { id } o { hoja } hasta guardar
+let fichaCuenta = null, filaAbierta = null, mov = null; // mov: movimiento en edición; sus fotos son { id } o { hoja } hasta guardar
 const deCuenta = () => agenda.pacientes.find(p => p.id === fichaCuenta);
 const movimientosDe = p => p?.cuenta?.movs || [];
 const monedaDe = p => p?.cuenta?.moneda || 'pesos';
@@ -706,7 +706,7 @@ function renglonSaldo(p) {
   return [el('p', { className: total < 0 ? 'saldo debe' : 'saldo', textContent: decirSaldo(total, monedaDe(p), sin) + (sin && total ? ' (incompleto)' : '') })];
 }
 function abrirCuenta(id) {
-  fichaCuenta = id;
+  fichaCuenta = id; filaAbierta = null;
   pintarCuenta();
   $('dCuenta').showModal();
   $('dCuenta').scrollTop = 0;
@@ -739,32 +739,64 @@ function pintarCuenta() {
     : (blue ? `Dólar blue del ${diaCorto(c.dia)}, promedio entre compra $ ${cifra(blue.compra)} y venta $ ${cifra(blue.venta)}, de dolarhoy.com.` : `Cambio anotado el ${diaCorto(c.dia)}.`)
       + (c.dia === hoy ? '' : ' Escribe el de hoy si cambió.');
   $('cuBlue').hidden = !!blue && c.dia === hoy;
-  const orden = movs.map((x, i) => [x, i]).sort((a, b) => b[0].fecha.localeCompare(a[0].fecha) || b[1] - a[1]).map(([x]) => x);
-  const ps = orden.filter(x => x.tipo === 'presupuesto'), otros = orden.filter(x => x.tipo !== 'presupuesto');
+  const orden = movs.map((x, i) => [x, i]).sort((a, b) => a[0].fecha.localeCompare(b[0].fecha) || a[1] - b[1]).map(([x]) => x);
+  const ps = orden.filter(x => x.tipo === 'presupuesto').reverse(), otros = orden.filter(x => x.tipo !== 'presupuesto');
   $('cuHayPresupuestos').hidden = !ps.length; $('cuHayMovs').hidden = !otros.length;
   $('cuPresupuestos').replaceChildren(...ps.map(x => tarjetaPresupuesto(x, movs)));
-  $('cuMovs').replaceChildren(...otros.map(x => tarjetaMov(x, movs)));
+  pintarTabla(otros, movs, m);
 }
 const dato = (nombre, valor, clase = '') => el('div', { className: `dato ${clase}` }, el('span', { textContent: nombre }), el('b', { textContent: valor }));
 const equivalencia = x => x[OTRA[x.moneda]] == null ? '' : `Equivale a ${plata(x[OTRA[x.moneda]], OTRA[x.moneda])}, ${x.manual ? 'puesto a mano' : `cambio $ ${cifra(x.cambio)}`}`;
 function tarjetaPresupuesto(x, movs) {
-  const m = x.moneda, suyos = movs.filter(y => y.presupuesto === x.id), pagos = sumarMovs(suyos.filter(y => y.tipo === 'pago'), m), hechos = sumarMovs(suyos.filter(y => y.tipo === 'trabajo'), m);
+  const m = x.moneda, suyos = movs.filter(y => (practicaDe(y, movs) || y).presupuesto === x.id), pagos = sumarMovs(suyos.filter(y => y.tipo === 'pago'), m), hechos = sumarMovs(suyos.filter(y => y.tipo === 'trabajo'), m);
   const falta = x[m] - pagos.total, sin = pagos.sin + hechos.sin;
   return el('li', {}, el('small', { textContent: diaCorto(x.fecha) }), el('p', { textContent: x.texto }),
     dato('Valor', plata(x[m], m)), el('small', { textContent: equivalencia(x) }),
-    dato('Abonó', plata(pagos.total, m)), dato('Trabajo realizado', plata(-hechos.total || 0, m)),
+    dato('Abonó', plata(pagos.total, m)), dato('Prácticas realizadas', plata(-hechos.total || 0, m)),
     dato(falta < 0 ? 'Pagó de más' : 'Falta pagar', plata(Math.abs(falta), m), falta > 0 ? 'debe' : ''),
     ...(sin ? [el('p', { className: 'error', textContent: decirSin(sin) })] : []),
     el('div', { className: 'botones' }, el('button', { type: 'button', textContent: '+ Pago', onclick: () => abrirMov('pago', null, x.id) }),
-      el('button', { type: 'button', textContent: '+ Trabajo', onclick: () => abrirMov('trabajo', null, x.id) }),
+      el('button', { type: 'button', textContent: '+ Práctica', onclick: () => abrirMov('trabajo', null, x.id) }),
       el('button', { type: 'button', textContent: 'Editar', onclick: () => abrirMov('presupuesto', x) })));
 }
-function tarjetaMov(x, movs) {
-  const de = movs.find(y => y.id === x.presupuesto), n = x.fotos?.length;
-  return el('li', {}, dato(`${diaCorto(x.fecha)} · ${TIPOS[x.tipo].titulo}`, `${x.tipo === 'pago' ? '+' : '−'} ${plata(x[x.moneda], x.moneda)}`, x.tipo === 'pago' ? 'entra' : 'debe'),
-    ...(x.texto ? [el('p', { textContent: x.texto })] : []), el('small', { textContent: equivalencia(x) }),
-    ...(de ? [el('small', { className: 'deQue', textContent: `Presupuesto: ${de.texto.split('\n')[0]}` })] : []),
-    el('div', { className: 'botones' }, el('button', { type: 'button', textContent: n ? `Ver o editar (${n} foto${n > 1 ? 's' : ''})` : 'Editar', onclick: () => abrirMov(x.tipo, x) })));
+const practicaDe = (x, movs) => x.tipo === 'pago' && x.practica && movs.find(y => y.id === x.practica);
+const nombreMov = x => [x.texto.split('\n')[0], x.pieza].filter(Boolean).join(' '); // "Implante 36"
+const conSigno = c => `${c < 0 ? '−' : c ? '+' : ''}${cifra(Math.abs(c))}`;
+// Una fila por práctica, con sus pagos sumados; los pagos que no son de una práctica van en su propia fila.
+function pintarTabla(otros, movs, m) {
+  const total = { trabajo: 0, pago: 0 }, filas = [];
+  for (const x of otros) {
+    total[x.tipo] += x[m] ?? 0;
+    if (practicaDe(x, movs)) continue;
+    const esPractica = x.tipo === 'trabajo', pagos = esPractica ? otros.filter(y => y.practica === x.id && y.tipo === 'pago') : [x];
+    const pagado = sumarMovs(pagos, m), resultado = pagado.total - (esPractica ? x[m] ?? 0 : 0), sin = pagado.sin || x[m] == null;
+    // Sin cambio anotado no se puede pasar a la moneda de la tabla: se muestra el importe original.
+    const importe = y => y[m] == null ? plata(y[y.moneda], y.moneda) : cifra(y[m]);
+    const abierta = filaAbierta === x.id, nombre = el('button', { type: 'button', textContent: x.texto || 'Pago' });
+    nombre.setAttribute('aria-expanded', abierta);
+    filas.push(el('tr', { className: abierta ? 'abierta' : '', onclick: () => { filaAbierta = abierta ? null : x.id; pintarCuenta(); } },
+      el('td', { textContent: diaCorto(x.fecha).replace(/\/(\d{4})$/, '\n$1') }), el('td', { textContent: x.pieza || '' }), el('td', {}, nombre),
+      el('td', { textContent: esPractica ? importe(x) : '' }),
+      el('td', { textContent: pagado.sin ? pagos.map(importe).join(' + ') : pagos.length ? cifra(pagado.total) : '0' }),
+      el('td', { className: sin ? '' : resultado < 0 ? 'debe' : 'entra' }, el('b', { textContent: sin ? '?' : conSigno(resultado) }))));
+    if (abierta) filas.push(el('tr', { className: 'detalle' }, el('td', { colSpan: 6 }, ...detalle(x, esPractica ? pagos : [], movs))));
+  }
+  const final = total.pago - total.trabajo;
+  $('cuMovs').replaceChildren(...filas);
+  $('cuTablaDe').textContent = m === 'pesos' ? 'Importes en pesos $' : 'Importes en dólares US$';
+  $('cuTotal').replaceChildren(el('td', { colSpan: 3, textContent: `Total ${MONEDAS[m]}` }), el('td', { textContent: cifra(total.trabajo) }),
+    el('td', { textContent: cifra(total.pago) }), el('td', { className: final < 0 ? 'debe' : 'entra', textContent: conSigno(final) }));
+}
+const botonEditar = (x, texto) => {
+  const n = x.fotos?.length;
+  return el('button', { type: 'button', textContent: n ? `${texto} (${n} foto${n > 1 ? 's' : ''})` : texto, onclick: () => abrirMov(x.tipo, x) });
+};
+function detalle(x, pagos, movs) {
+  const de = movs.find(y => y.id === x.presupuesto), linea = t => el('small', { className: 'deQue', textContent: t });
+  return [linea(`${TIPOS[x.tipo].titulo}: ${plata(x[x.moneda], x.moneda)}. ${equivalencia(x)}`), ...(de ? [linea(`Presupuesto: ${de.texto.split('\n')[0]}`)] : []),
+    ...pagos.map(y => el('div', { className: 'fila' }, el('span', {}, `Pago ${diaCorto(y.fecha)}: ${plata(y[y.moneda], y.moneda)}`, linea([y.texto, equivalencia(y)].filter(Boolean).join('. '))), botonEditar(y, 'Editar pago'))),
+    el('div', { className: 'botones' }, ...(x.tipo === 'trabajo' ? [el('button', { type: 'button', textContent: '+ Pago', onclick: () => abrirMov('pago', null, x.id) })] : []),
+      botonEditar(x, x.tipo === 'trabajo' ? 'Editar práctica' : 'Editar pago'))];
 }
 async function cambiarCuenta(cambio, cambios = agenda.cambios) {
   const antes = agenda.cambios;
@@ -787,21 +819,26 @@ al('cuCambio', 'change', async () => {
 for (const [id, tipo] of [['cuNuevoPresupuesto', 'presupuesto'], ['cuNuevoTrabajo', 'trabajo'], ['cuNuevoPago', 'pago']]) al(id, 'click', () => abrirMov(tipo));
 al('dCuenta', 'close', () => { fichaCuenta = null; dibujar(); });
 
-const CAMPO = { pesos: 'mPesos', dolares: 'mDolares' };
-function abrirMov(tipo, x = null, presupuesto) {
-  const ps = movimientosDe(deCuenta()).filter(y => y.tipo === 'presupuesto');
-  mov = { id: x?.id || null, tipo, moneda: x?.moneda || null, manual: !!x?.manual, cambioPropio: !!x, fotos: (x?.fotos || []).map(id => ({ id })) };
-  $('mTitulo').textContent = x ? TIPOS[tipo].titulo : { presupuesto: 'Nuevo presupuesto', trabajo: 'Nuevo trabajo realizado', pago: 'Nuevo pago' }[tipo];
+const CAMPO = { pesos: 'mPesos', dolares: 'mDolares' }, CAMPO_PAGO = { pesos: 'mPagoPesos', dolares: 'mPagoDolares' };
+// `de`: a qué práctica o presupuesto corresponde, para uno nuevo.
+function abrirMov(tipo, x = null, de) {
+  const movs = movimientosDe(deCuenta()), ps = movs.filter(y => y.tipo === 'presupuesto'), practicas = tipo === 'pago' ? movs.filter(y => y.tipo === 'trabajo').reverse() : [];
+  const conPago = tipo === 'trabajo' && !x; // al anotar una práctica se puede anotar también lo que pagó
+  mov = { id: x?.id || null, tipo, pago: conPago ? { moneda: null, manual: false } : null, moneda: x?.moneda || null, manual: !!x?.manual, cambioPropio: !!x, fotos: (x?.fotos || []).map(id => ({ id })) };
+  $('mTitulo').textContent = x ? TIPOS[tipo].titulo : { presupuesto: 'Nuevo presupuesto', trabajo: 'Nueva práctica', pago: 'Nuevo pago' }[tipo];
   $('mTextoDe').textContent = TIPOS[tipo].texto; $('mTexto').value = x?.texto || '';
   $('mFecha').value = x?.fecha || iso(new Date());
-  for (const m in CAMPO) $(CAMPO[m]).value = x?.[m] != null ? cifra(x[m]) : '';
+  $('mFilaPieza').hidden = tipo !== 'trabajo'; $('mPieza').value = x?.pieza || '';
+  for (const m in CAMPO) { $(CAMPO[m]).value = x?.[m] != null ? cifra(x[m]) : ''; $(CAMPO_PAGO[m]).value = ''; }
+  $('mMontoDe').textContent = tipo === 'pago' ? 'Valor pagado' : 'Valor acordado'; $('mFilaPago').hidden = !conPago;
   $('mCambio').value = x?.cambio ? cifra(x.cambio) : ''; $('mCambioDe').textContent = '';
   if (!x) ponerCambio();
-  $('mFilaPresupuesto').hidden = tipo === 'presupuesto' || !ps.length;
-  $('mPresupuesto').replaceChildren(el('option', { value: '', textContent: 'Ninguno' }),
-    ...ps.map(y => el('option', { value: y.id, textContent: `${y.texto.split('\n')[0].slice(0, 40)} (${plata(y[y.moneda], y.moneda)})` })));
-  $('mPresupuesto').value = x ? x.presupuesto || '' : presupuesto || (ps.length === 1 ? ps[0].id : '');
-  $('mFilaFotos').hidden = tipo !== 'pago';
+  $('mFilaPresupuesto').hidden = tipo === 'presupuesto' || !ps.length && !practicas.length;
+  const opciones = (nombre, ys) => ys.length ? [el('optgroup', { label: nombre }, ...ys.map(y => el('option', { value: y.id, textContent: `${nombreMov(y).slice(0, 40)} (${plata(y[y.moneda], y.moneda)})` })))] : [];
+  const todas = [...practicas, ...ps];
+  $('mPresupuesto').replaceChildren(el('option', { value: '', textContent: 'Ninguno' }), ...opciones('Prácticas', practicas), ...opciones('Presupuestos', ps));
+  $('mPresupuesto').value = x ? x.practica || x.presupuesto || '' : de || (todas.length === 1 ? todas[0].id : '');
+  $('mFilaFotos').hidden = tipo !== 'pago' && !conPago;
   $('mError').textContent = ''; $('mBorrar').hidden = !x; $('mGuardar').disabled = false;
   equivaler(); pintarFotosMov().catch(explicar);
   $('dMov').showModal();
@@ -814,24 +851,35 @@ function ponerCambio() {
 }
 // Lo primero que se escribe es lo que se entregó (`mov.moneda`) y la otra ventana se calcula con el cambio.
 // Si después se corrige la otra, por ejemplo para redondear, queda como se escribió (`mov.manual`).
+function equivalerPar(par, campos) {
+  const m = par.moneda, o = OTRA[m], cambio = centavos($('mCambio').value), c = m ? centavos($(campos[m]).value) : NaN;
+  if (m && !par.manual) $(campos[o]).value = c > 0 && cambio > 0 ? cifra(convertir(c, m, cambio)) : '';
+  const e = m ? centavos($(campos[o]).value) : NaN;
+  return c > 0 ? `${plata(c, m)}${e > 0 ? `, equivalente a ${plata(e, o)}${par.manual ? ', puesto a mano' : ''}` : ', sin equivalencia'}` : '';
+}
 function equivaler() {
-  const m = mov.moneda, o = OTRA[m], cambio = centavos($('mCambio').value), c = m ? centavos($(CAMPO[m]).value) : NaN;
-  if (m && !mov.manual) $(CAMPO[o]).value = c > 0 && cambio > 0 ? cifra(convertir(c, m, cambio)) : '';
-  const e = m ? centavos($(CAMPO[o]).value) : NaN;
-  $('mResumen').textContent = !(c > 0) ? 'Escribe en pesos o en dólares. La otra ventana se calcula sola y la puedes cambiar.'
-    : `Se anota ${plata(c, m)}${e > 0 ? `, equivalente a ${plata(e, o)}${mov.manual ? ', puesto a mano' : ''}` : ', sin equivalencia'}.`;
+  const importe = equivalerPar(mov, CAMPO), pago = mov.pago && equivalerPar(mov.pago, CAMPO_PAGO);
+  $('mResumen').textContent = !importe ? 'Escribe en pesos o en dólares. La otra ventana se calcula sola y la puedes cambiar.'
+    : pago ? `Acordado: ${importe}. Pagado: ${pago}.` : `Se anota ${importe}.`;
 }
-for (const m in CAMPO) {
-  al(CAMPO[m], 'input', () => {
-    const lleno = $(CAMPO[m]).value.trim();
-    if (mov.moneda && mov.moneda !== m && $(CAMPO[mov.moneda]).value.trim()) mov.manual = !!lleno;
-    else { mov.moneda = lleno ? m : null; mov.manual = false; if (!lleno) $(CAMPO[OTRA[m]]).value = ''; }
+// Lee un par de ventanas. `c` es NaN si falta o está mal; `otra`, null si no hay cambio para calcularla.
+function leerPar(par, campos, cambio) {
+  const m = par.moneda, c = m ? centavos($(campos[m]).value) : NaN, aMano = par.manual ? centavos($(campos[OTRA[m]]).value) : null;
+  return { m, c: par.manual && !(aMano > 0) || !(c > 0) ? NaN : c, otra: aMano ?? (m && cambio > 0 ? convertir(c, m, cambio) : null), manual: par.manual };
+}
+const valores = ({ m, c, otra, manual }) => ({ moneda: m, [m]: c, [OTRA[m]]: otra, manual });
+for (const [campos, elPar] of [[CAMPO, () => mov], [CAMPO_PAGO, () => mov?.pago]]) for (const m in campos) {
+  al(campos[m], 'input', () => {
+    const par = elPar(), lleno = $(campos[m]).value.trim();
+    if (par.moneda && par.moneda !== m && $(campos[par.moneda]).value.trim()) par.manual = !!lleno;
+    else { par.moneda = lleno ? m : null; par.manual = false; if (!lleno) $(campos[OTRA[m]]).value = ''; }
     // Al vaciar la calculada no se rellena enseguida: se está por escribir otro número.
-    if (mov.moneda === m || lleno || !mov.moneda) equivaler();
+    if (par.moneda === m || lleno || !par.moneda) equivaler();
   });
-  al(CAMPO[m], 'blur', () => { const c = centavos($(CAMPO[m]).value); if (c > 0) $(CAMPO[m]).value = cifra(c); else if (mov?.moneda && !$(CAMPO[m]).value.trim()) equivaler(); });
+  al(campos[m], 'blur', () => { const c = centavos($(campos[m]).value); if (c > 0) $(campos[m]).value = cifra(c); else if (elPar()?.moneda && !$(campos[m]).value.trim()) equivaler(); });
 }
-al('mCambio', 'input', () => { mov.cambioPropio = true; mov.manual = false; $('mCambioDe').textContent = ''; equivaler(); });
+al('mCambio', 'input', () => { mov.cambioPropio = true; mov.manual = false; if (mov.pago) mov.pago.manual = false; $('mCambioDe').textContent = ''; equivaler(); });
+al('mPieza', 'input', () => { $('mPieza').value = (cifras($('mPieza').value).match(/\d{1,2}/g) || []).join(', '); }); // se separan solas: 3625 queda "36, 25"
 al('mFecha', 'change', () => { if (!mov.cambioPropio) { ponerCambio(); equivaler(); } });
 async function pintarFotosMov() {
   const actual = mov;
@@ -853,10 +901,14 @@ al('mArchivo', 'change', async e => {
 al('formMov', 'submit', async e => {
   e.preventDefault();
   if ($('mGuardar').disabled) return;
-  const m = mov.moneda, c = m ? centavos($(CAMPO[m]).value) : NaN, aMano = mov.manual ? centavos($(CAMPO[OTRA[m]]).value) : null, escrito = $('mCambio').value.trim(), cambio = escrito ? centavos(escrito) : null, texto = $('mTexto').value.trim();
-  $('mError').textContent = !$('mFecha').value ? 'Elige la fecha.' : !texto && mov.tipo !== 'pago' ? 'Escribe la descripción del trabajo.'
-    : !(c > 0) || mov.manual && !(aMano > 0) ? 'Escribe el importe en pesos o en dólares, solo con números.' : escrito && !(cambio > 0) ? 'Escribe el cambio con números, por ejemplo 1.400.'
-    : !cambio && !aMano && m !== monedaDe(deCuenta()) ? 'Escribe el cambio del día para calcular el saldo.' : '';
+  const escrito = $('mCambio').value.trim(), cambio = escrito ? centavos(escrito) : null, texto = $('mTexto').value.trim(), cuenta = monedaDe(deCuenta());
+  const v = leerPar(mov, CAMPO, cambio), p = mov.pago && leerPar(mov.pago, CAMPO_PAGO, cambio), pago = !!p && Object.values(CAMPO_PAGO).some(id => $(id).value.trim());
+  const sinPasar = y => y.otra == null && y.m !== cuenta;
+  $('mError').textContent = !$('mFecha').value ? 'Elige la fecha.' : !texto && mov.tipo !== 'pago' ? 'Escribe la descripción.'
+    : mov.tipo === 'trabajo' && cifras($('mPieza').value).length % 2 ? 'Cada pieza lleva 2 números, por ejemplo 36.'
+    : !v.c ? 'Escribe el importe en pesos o en dólares, solo con números.' : pago && !p.c ? 'Revisa el valor pagado: va solo con números. Si no pagó, déjalo vacío.'
+    : p && !pago && mov.fotos.length ? 'Hay una foto: escribe también el valor pagado.' : escrito && !(cambio > 0) ? 'Escribe el cambio con números, por ejemplo 1.400.'
+    : sinPasar(v) || pago && sinPasar(p) ? 'Escribe el cambio del día para calcular el saldo.' : '';
   if ($('mError').textContent) return;
   $('mGuardar').disabled = true;
   const movs = movimientosDe(deCuenta()), viejo = movs.find(x => x.id === mov.id), nuevas = [], ids = [];
@@ -864,11 +916,13 @@ al('formMov', 'submit', async e => {
     for (const f of mov.fotos) {
       if (!f.id) { const id = await F.guardar(f.hoja); nuevas.push(id); ids.push(id); } else ids.push(f.id);
     }
-    const x = { id: mov.id || crypto.randomUUID(), tipo: mov.tipo, fecha: $('mFecha').value, texto, moneda: m, cambio,
-      [m]: c, [OTRA[m]]: aMano ?? (cambio ? convertir(c, m, cambio) : null), manual: mov.manual, presupuesto: $('mPresupuesto').value || null, fotos: ids };
+    const de = $('mPresupuesto').value || null, dePractica = mov.tipo === 'pago' && movs.some(y => y.id === de && y.tipo === 'trabajo');
+    const x = { id: mov.id || crypto.randomUUID(), tipo: mov.tipo, fecha: $('mFecha').value, texto, cambio, ...valores(v), ...(mov.tipo === 'trabajo' ? { pieza: $('mPieza').value } : {}),
+      presupuesto: dePractica ? null : de, ...(dePractica ? { practica: de } : {}), fotos: p ? [] : ids };
+    const suPago = pago ? [{ id: crypto.randomUUID(), tipo: 'pago', fecha: x.fecha, texto: '', cambio, ...valores(p), presupuesto: null, practica: x.id, fotos: ids }] : [];
     // El cambio de un movimiento no reemplaza al que ya estaba anotado para ese día.
     const cambios = cambio && !agenda.cambios[x.fecha] ? { ...agenda.cambios, [x.fecha]: cambio } : agenda.cambios;
-    await cambiarCuenta({ movs: viejo ? movs.map(y => y.id === x.id ? x : y) : [...movs, x] }, cambios);
+    await cambiarCuenta({ movs: viejo ? movs.map(y => y.id === x.id ? x : y) : [...movs, x, ...suPago] }, cambios);
   } catch (err) {
     $('mGuardar').disabled = false;
     if (nuevas.length) await F.borrar(nuevas).catch(() => {});
@@ -880,9 +934,10 @@ al('formMov', 'submit', async e => {
 });
 al('mBorrar', 'click', async () => {
   const movs = movimientosDe(deCuenta()), x = movs.find(y => y.id === mov.id);
-  if (!confirm(x.tipo === 'presupuesto' ? '¿Borrar este presupuesto? Sus pagos y trabajos quedan en la cuenta. No se puede deshacer.'
-    : `¿Borrar este ${x.tipo}${x.fotos?.length ? ', con sus fotos' : ''}? El saldo se vuelve a calcular. No se puede deshacer.`)) return;
-  await cambiarCuenta({ movs: movs.filter(y => y !== x).map(y => y.presupuesto === x.id ? { ...y, presupuesto: null } : y) });
+  if (!confirm(x.tipo === 'presupuesto' ? '¿Borrar este presupuesto? Sus pagos y prácticas quedan en la cuenta. No se puede deshacer.'
+    : x.tipo === 'trabajo' ? `¿Borrar la práctica ${nombreMov(x)}? Sus pagos quedan en la cuenta. El saldo se vuelve a calcular. No se puede deshacer.`
+    : `¿Borrar este pago${x.fotos?.length ? ', con sus fotos' : ''}? El saldo se vuelve a calcular. No se puede deshacer.`)) return;
+  await cambiarCuenta({ movs: movs.filter(y => y !== x).map(y => y.presupuesto === x.id ? { ...y, presupuesto: null } : y.practica === x.id ? { ...y, practica: null } : y) });
   $('dMov').close(); pintarCuenta();
   if (x.fotos?.length) await F.borrar(x.fotos);
 });

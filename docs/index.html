@@ -138,11 +138,31 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 #cuMoneda [aria-pressed=true]{background:var(--marca);border-color:var(--marca);color:var(--sobre);font-weight:600}
 #cuBlue{margin-top:.5rem}
 #cuCambio{width:8rem;text-align:right}
-.tres{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:.5rem;margin:1rem 0 0}
+.tres{display:grid;grid-template-columns:1fr 1fr 1.35fr;gap:.5rem;margin:1rem 0 0}
 .tres button{padding:.4rem .2rem;min-height:52px;font-weight:600;color:var(--marca);border-color:var(--marca)}
 .tres button::before{content:"+ "}
 #dCuenta .lista{padding:0;max-width:none}
 #cuCambioDe,#mCambioDe{display:block;color:var(--suave)}
+#dCuenta{padding:0 .6rem 1rem}#dCuenta header{margin:0 -.6rem;padding:0 .6rem}
+#cuHayMovs{overflow-x:auto;margin-top:1rem}
+#cuTabla{width:100%;border-collapse:collapse;font-size:.8rem;background:var(--panel);font-variant-numeric:tabular-nums}
+#cuTabla caption{text-align:left;padding:.3rem 0;color:var(--suave)}
+#cuTabla th,#cuTabla td{padding:.35rem .15rem;border:1px solid var(--linea);text-align:right}
+#cuTabla th{background:#e9e4dc;font-size:.66rem;text-align:center}
+#cuTabla td:nth-child(2){text-align:center}
+#cuTabla tbody td:first-child{white-space:pre-line;text-align:center;font-size:.74rem}
+#cuTabla td:nth-child(3){text-align:left;overflow-wrap:anywhere;min-width:4.4rem}
+#cuTabla td:nth-child(n+4){white-space:nowrap}
+#cuTabla td:nth-child(3) button{min-height:36px;width:100%;padding:0;border:0;background:none;text-align:left;line-height:1.2;text-decoration:underline;text-decoration-color:var(--linea);text-underline-offset:3px}
+#cuTabla td.debe{color:var(--mal)}#cuTabla td.entra{color:var(--marca)}
+#cuTabla .abierta td{background:#dcecea}
+#cuTabla tbody .detalle td{text-align:left;font-size:.82rem;white-space:normal;padding:.6rem}
+#cuTabla .detalle button{font-size:.95rem}
+#cuTabla .detalle .botones{margin-top:.5rem}
+#cuTabla #cuTotal td{font-weight:700;font-size:.8rem;background:#e9e4dc;text-align:right;border-top:2px solid var(--texto)}
+#cuTabla #cuTotal td:nth-child(n){white-space:nowrap;min-width:0}
+#cuTabla #cuTotal td:first-child{text-align:left}
+#mMontoDe,#mPagoDe{margin:.8rem 0 0;font-weight:600}
 .montos{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}
 .montos label{margin:.2rem 0}
 .montos input{font-size:1.15rem;text-align:right}
@@ -288,28 +308,40 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
   <p id="cuSaldo" class="saldo" role="status"></p>
   <p id="cuOtra"></p>
   <p id="cuSin" class="error"></p>
-  <div class="fila">Saldo en <span id="cuMoneda"><button type="button" data-m="pesos">Pesos</button><button type="button" data-m="dolares">Dólares</button></span></div>
+  <div class="fila">Ver todo en <span id="cuMoneda"><button type="button" data-m="pesos">Pesos</button><button type="button" data-m="dolares">Dólares</button></span></div>
   <div class="fila"><label for="cuCambio">1 dólar en pesos</label><input id="cuCambio" inputmode="decimal" autocomplete="off"></div>
   <small id="cuCambioDe" role="status"></small>
   <button type="button" id="cuBlue">Poner dólar blue de hoy</button>
-  <div class="tres"><button type="button" id="cuNuevoPresupuesto">Presupuesto</button><button type="button" id="cuNuevoPago">Pago</button><button type="button" id="cuNuevoTrabajo">Trabajo</button></div>
+  <div class="tres"><button type="button" id="cuNuevoTrabajo">Práctica</button><button type="button" id="cuNuevoPago">Pago</button><button type="button" id="cuNuevoPresupuesto">Presupuesto</button></div>
+  <div id="cuHayMovs">
+    <table id="cuTabla"><caption id="cuTablaDe"></caption>
+      <thead><tr><th>Fecha</th><th>Pieza</th><th>Práctica</th><th>Acordado</th><th>Pagado</th><th>Resultado</th></tr></thead>
+      <tbody id="cuMovs"></tbody><tfoot><tr id="cuTotal"></tr></tfoot></table>
+    <small>Toca una fila para agregar un pago, ver las fotos o corregirla.</small>
+  </div>
   <div id="cuHayPresupuestos"><h3>Presupuestos</h3><ul id="cuPresupuestos" class="lista"></ul></div>
-  <div id="cuHayMovs"><h3>Pagos y trabajos</h3><ul id="cuMovs" class="lista"></ul></div>
 </dialog>
 
 <dialog id="dMov">
   <form method="dialog" id="formMov">
     <h2 id="mTitulo"></h2>
     <label>Fecha <input type="date" id="mFecha"></label>
+    <label id="mFilaPieza">Pieza: número del diente, uno o varios (opcional) <input id="mPieza" inputmode="numeric" autocomplete="off"></label>
     <label><span id="mTextoDe"></span> <textarea id="mTexto" rows="3" autocomplete="off"></textarea></label>
+    <p id="mMontoDe"></p>
     <div class="montos">
       <label>Pesos $ <input id="mPesos" inputmode="decimal" autocomplete="off"></label>
       <label>Dólares US$ <input id="mDolares" inputmode="decimal" autocomplete="off"></label>
     </div>
+    <div id="mFilaPago"><p id="mPagoDe">Valor pagado, si pagó algo</p>
+    <div class="montos">
+      <label>Pesos $ <input id="mPagoPesos" inputmode="decimal" autocomplete="off"></label>
+      <label>Dólares US$ <input id="mPagoDolares" inputmode="decimal" autocomplete="off"></label>
+    </div></div>
     <label>Cambio: 1 dólar en pesos <input id="mCambio" inputmode="decimal" autocomplete="off"></label>
     <small id="mCambioDe"></small>
     <p id="mResumen" role="status"></p>
-    <label id="mFilaPresupuesto">Corresponde al presupuesto <select id="mPresupuesto"></select></label>
+    <label id="mFilaPresupuesto">Corresponde a <select id="mPresupuesto"></select></label>
     <div id="mFilaFotos">
       <div id="mFotos" class="fotos"></div>
       <button type="button" id="mAgregar">Agregar foto de los billetes</button>
@@ -393,6 +425,6 @@ label.casilla input{width:22px;height:22px;min-height:0;margin:0;accent-color:va
 </dialog>
 
 <div id="aviso" role="status" popover="manual"></div>
-<script type="module" src="app.js?v=13"></script>
+<script type="module" src="app.js?v=14"></script>
 </body>
 </html>
