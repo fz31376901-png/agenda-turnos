@@ -18,7 +18,6 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import avisos
-import dolar
 
 RAIZ = Path(__file__).resolve().parent.parent
 CARPETA = Path(os.environ.get("AGENDA_RESPALDOS", RAIZ / "respaldos"))
@@ -110,9 +109,6 @@ class Pedido(SimpleHTTPRequestHandler):
             return self.responder(200, [{"nombre": r.name, "bytes": r.stat().st_size, "fecha": int(r.stat().st_mtime * 1000)} for r in rutas])
         if self.path == "/api/avisos":
             return self.responder(200, {"llave": avisos.publica(), "registrado": avisos.registrado(self.carpeta.name)})
-        if self.path == "/api/dolar":
-            valor = dolar.blue()
-            return self.responder(200, valor) if valor else self.responder(503, {"error": "sin cotización"})
         if ruta := self.archivo():
             self.responder(200, ruta.read_bytes())
 

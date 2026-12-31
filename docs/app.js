@@ -1,5 +1,5 @@
-import * as B from './boveda.js?v=14';
-import * as F from './fotos.js?v=14';
+import * as B from './boveda.js?v=15';
+import * as F from './fotos.js?v=15';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -667,7 +667,7 @@ al('tCuenta', 'click', conFicha(id => abrirCuenta(id)));
 // Cada ficha tiene `cuenta`: { moneda, movs: [{ id, tipo, fecha, texto, moneda, pesos, dolares, cambio, presupuesto, practica, pieza, fotos }] }.
 // `tipo`: presupuesto (no mueve el saldo), trabajo (una práctica: resta) o pago (suma). `pieza`, solo en las prácticas: números de diente de 2 cifras, como texto ("36, 25"). Un pago puede ser de una práctica (`practica`) o de un presupuesto. Los importes van en centavos enteros.
 // `moneda` del movimiento es la que se entregó; la otra es su equivalente al `cambio` de ese día, o null si no se anotó. Con `manual`, ese equivalente lo escribió el usuario.
-// `agenda.cambios`: { "AAAA-MM-DD": pesos por dólar, en centavos }. `agenda.blue`: lo último que mandó el VPS (servidor/dolar.py), con su `dia`.
+// `agenda.cambios`: { "AAAA-MM-DD": pesos por dólar, en centavos }. Lo escribe el usuario a mano; se propone el último anotado.
 const MONEDAS = { pesos: '$', dolares: 'US$' }, OTRA = { pesos: 'dolares', dolares: 'pesos' };
 const TIPOS = {
   presupuesto: { titulo: 'Presupuesto', texto: 'Trabajo que incluye' },
@@ -710,22 +710,7 @@ function abrirCuenta(id) {
   pintarCuenta();
   $('dCuenta').showModal();
   $('dCuenta').scrollTop = 0;
-  if (agenda.respaldo) traerBlue().catch(() => {}); // sin internet se sigue con el último o a mano
 }
-// Lo que se escribió a mano para hoy no se pisa, salvo que se toque el botón (`pisar`).
-async function traerBlue(pisar = false) {
-  if (!agenda.respaldo) throw new Error('Para tomar el dólar blue, conecta primero el respaldo en Ajustes. Mientras tanto, escríbelo a mano.');
-  let b;
-  try { b = await (await servidor(agenda.respaldo, 'GET', '', undefined, 'dolar')).json(); } catch { throw new Error('No se pudo leer el dólar blue. Prueba más tarde o escríbelo a mano.'); }
-  const hoy = iso(new Date()), propio = agenda.cambios[hoy], antes = [agenda.cambios, agenda.blue];
-  if (!pisar && (document.activeElement === $('cuCambio') || propio && !(agenda.blue?.dia === hoy && agenda.blue.promedio === propio))) return;
-  if (propio === b.promedio && agenda.blue?.dia === hoy) return;
-  agenda.cambios = { ...agenda.cambios, [hoy]: b.promedio }; agenda.blue = { ...b, dia: hoy };
-  try { await guardarAgenda(); } catch (e) { [agenda.cambios, agenda.blue] = antes; throw e; }
-  if (fichaCuenta) pintarCuenta();
-  if (mov && !mov.cambioPropio) { ponerCambio(); equivaler(); }
-}
-al('cuBlue', 'click', () => traerBlue(true));
 function pintarCuenta() {
   const p = deCuenta(), m = monedaDe(p), movs = movimientosDe(p), { total, sin } = saldoDe(p), hoy = iso(new Date()), c = cambioPara(hoy);
   $('cuTitulo').textContent = `Cuenta de ${nombreDe(p)}`;
@@ -734,11 +719,8 @@ function pintarCuenta() {
   $('cuSin').textContent = sin ? decirSin(sin) : '';
   for (const b of document.querySelectorAll('#cuMoneda button')) b.setAttribute('aria-pressed', b.dataset.m === m);
   $('cuCambio').value = c ? cifra(c.valor) : ''; $('cuCambio').dataset.fecha = hoy;
-  const blue = c && agenda.blue?.dia === c.dia && agenda.blue.promedio === c.valor && agenda.blue;
   $('cuCambioDe').textContent = !c ? 'Escribe el valor del dólar de hoy.'
-    : (blue ? `Dólar blue del ${diaCorto(c.dia)}, promedio entre compra $ ${cifra(blue.compra)} y venta $ ${cifra(blue.venta)}, de dolarhoy.com.` : `Cambio anotado el ${diaCorto(c.dia)}.`)
-      + (c.dia === hoy ? '' : ' Escribe el de hoy si cambió.');
-  $('cuBlue').hidden = !!blue && c.dia === hoy;
+    : `Cambio anotado el ${diaCorto(c.dia)}.` + (c.dia === hoy ? '' : ' Escribe el de hoy si cambió.');
   const orden = movs.map((x, i) => [x, i]).sort((a, b) => a[0].fecha.localeCompare(b[0].fecha) || a[1] - b[1]).map(([x]) => x);
   const ps = orden.filter(x => x.tipo === 'presupuesto').reverse(), otros = orden.filter(x => x.tipo !== 'presupuesto');
   $('cuHayPresupuestos').hidden = !ps.length; $('cuHayMovs').hidden = !otros.length;
