@@ -1,5 +1,5 @@
-import * as B from './boveda.js?v=18';
-import * as F from './fotos.js?v=18';
+import * as B from './boveda.js?v=19';
+import * as F from './fotos.js?v=19';
 
 const $ = id => document.getElementById(id);
 const MINUTO = 60000;
@@ -661,6 +661,17 @@ function cambiarOdonto(odonto) {
 }
 const vacioOdonto = x => !x.pieza && !x.cara && !x.texto.trim() && x.pago == null;
 const conMenos = c => c == null ? '' : `${c < 0 ? '−' : ''}${cifra(Math.abs(c))}`;
+// Descripciones ya usadas con cualquier paciente, en las fichas y en las prácticas de las cuentas: primero las más repetidas.
+function descripcionesUsadas(escrito, salvo) {
+  const usadas = new Map(), palabras = plano(escrito).split(/\s+/).filter(Boolean);
+  for (const p of agenda.pacientes) for (const y of [...(p.odonto || []), ...movimientosDe(p).filter(m => m.tipo === 'trabajo')]) {
+    const t = y.texto.trim(), clave = plano(t);
+    if (y.id === salvo || !t || t.length > 60 || t.includes('\n') || clave === plano(escrito)) continue;
+    if (!palabras.every(w => clave.split(/[\s,]+/).some(c => c.startsWith(w)))) continue;
+    usadas.set(clave, { t, veces: (usadas.get(clave)?.veces || 0) + 1 });
+  }
+  return [...usadas.values()].sort((a, b) => b.veces - a.veces || a.t.localeCompare(b.t, 'es')).slice(0, 4).map(u => u.t);
+}
 function filaOdonto(x) {
   let guardada = !!x;
   x ??= { id: crypto.randomUUID(), fecha: iso(new Date()), pieza: '', cara: '', texto: '', pago: null };
@@ -685,6 +696,12 @@ function filaOdonto(x) {
     cambiarOdonto(deOdonto().odonto.filter(y => y.id !== x.id));
     caja.remove(); renglonLibreOdonto();
   } });
+  const sugeridos = el('div', { className: 'sugeridos' });
+  const sugerir = () => sugeridos.replaceChildren(...descripcionesUsadas(texto.value, x.id).map(t => el('button', { type: 'button', textContent: t, onclick: () => {
+    x.texto = texto.value = t; anotar(); crecer(texto);
+    texto.focus(); texto.setSelectionRange(t.length, t.length);
+    sugeridos.replaceChildren(); // ya eligió
+  } })));
   const leerPago = () => {
     const s = pago.value.trim(), c = centavos(s.replace(/^[-−+]\s*/, '')), mal = s && !(c >= 0);
     pago.classList.toggle('mal', !!mal);
@@ -694,15 +711,16 @@ function filaOdonto(x) {
   };
   pieza.addEventListener('input', () => { x.pieza = pieza.value = cifras(pieza.value).slice(0, 2); anotar(); });
   cara.addEventListener('input', () => { x.cara = cara.value.trim(); anotar(); });
-  texto.addEventListener('input', () => { x.texto = texto.value; anotar(); crecer(texto); });
+  texto.addEventListener('input', () => { x.texto = texto.value; anotar(); crecer(texto); sugerir(); });
   pago.addEventListener('input', leerPago);
   pago.addEventListener('blur', () => { if (!pago.classList.contains('mal')) { pago.value = conMenos(x.pago); pintar(); } });
   signo.addEventListener('click', () => { pago.value = /^\s*[-−]/.test(pago.value) ? pago.value.replace(/^\s*[-−]\s*/, '') : `−${pago.value.trim().replace(/^\+/, '')}`; leerPago(); });
   fecha.addEventListener('change', () => { if (fecha.value) { x.fecha = fecha.value; anotar(); } else fecha.value = x.fecha; });
   const caja = el('tbody', {}, el('tr', {}, sello, el('td', {}, pieza), el('td', {}, cara), el('td', {}, texto), el('td', {}, pago)),
-    el('tr', { className: 'acciones' }, el('td', { colSpan: 5 }, el('div', { className: 'botones' }, fecha, signo, borrar))));
+    el('tr', { className: 'acciones' }, el('td', { colSpan: 5 }, sugeridos, el('div', { className: 'botones' }, fecha, signo, borrar))));
   // Al tocar un renglón aparecen debajo su fecha y sus botones.
-  caja.addEventListener('focusin', () => {
+  caja.addEventListener('focusin', e => {
+    if (e.target === texto) sugerir(); else if (!sugeridos.contains(e.target)) sugeridos.replaceChildren();
     for (const c of $('foTabla').tBodies) c.classList.toggle('activa', c === caja);
     renglonLibreOdonto();
   });
